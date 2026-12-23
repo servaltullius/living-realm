@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>living-realm</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="src/ui/ui.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="게임 화면"></canvas>
+<div id="ui"></div>
+<script>
+// main.js가 열리지도 못했을 때의 안내다. 이 파일을 직접 열었거나 서버가 꺼진 때에 그렇다. 열린 뒤의 오류는 main.js가 보여 준다.
+addEventListener('error', (e) => { const ui = document.getElementById('ui'); if (ui.childElementCount || e.target.tagName === 'LINK') return; ui.innerHTML = '<section class="load fail" role="alert"><h1>게임을 열지 못했습니다</h1><p class="word">이 창을 닫고, 게임 폴더의 play.cmd를 눌러 켜 주세요.</p></section>'; }, true);
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

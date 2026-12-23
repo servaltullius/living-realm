@@ -1,0 +1,6 @@
+node_modules/
+decisions.tsv
+.shots/
+
+# 사용자의 PC 구성과 취향이 적힌 대화 기록. 이 PC에만 둔다
+docs/handoff/
