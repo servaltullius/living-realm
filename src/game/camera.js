@@ -4,6 +4,7 @@ import { noise2 } from '../core/random.js';
 
 const NEAR = 1.35, FAR = 9, START = 4.5;
 const WHISKERS = [[0.05, 0.97], [0.12, 0.88], [0.21, 0.66], [0.33, 0.42]].flatMap(([a, k]) => [[a, k], [-a, k]]); // 옆으로 더듬는 각과, 거기 막힌 벽을 미리 따르는 정도. 가까운 각일수록 실제로 막혔을 때와 거의 같게 당겨 두어야 모서리를 스칠 때 튀지 않는다
+const LEADS = [0.04, 0.08, 0.13, 0.19, 0.26, 0.34, 0.43, 0.53, 0.66, 0.8, 0.95]; // 주인공이 갈 자리를 몇 초 앞까지 미리 더듬는지. 처마 밑이나 벽 모서리에 들어설 때 줄이 그 길이에 맞게 와 있도록 고르게 당긴다
 /** 임계 감쇠로 목표를 따라가는 값 */
 const follow = (s, goal, w, dt) => { const e = Math.exp(-w * dt), d = s.x - goal, k = (s.v + w * d) * dt; s.v = (s.v - w * k) * e; s.x = goal + (d + k) * e; return s.x; };
 
@@ -38,7 +39,9 @@ export class Camera {
     const wide = follow(this.side, lerp(0.44, 0.30, smoothstep(2, 6, dist)), 3, dt); const s = this.space.reach(at, right, wide + 0.05, 0.2) - 0.05, pivot = add(at, mul(right, Math.max(0, s)));
     const room = this.space.reach(pivot, mul(f, -1), dist), low = this.space.skim(pivot, mul(f, -1), room); let ease = low; // 벽은 곧바로, 땅과 마루는 조금 떠오르며 부드럽게 당겨진다. 곧 막힐 자리는 미리 알고 천천히 다가간다
     for (const [a, k] of WHISKERS) { const y = this.yaw + a, to = [-Math.sin(y) * cp, -f[1], -Math.cos(y) * cp], r = this.space.skim(pivot, to, this.space.reach(pivot, to, dist)); ease = Math.min(ease, lerp(dist, r, k)); }
-    const target = Math.min(low, Math.max(0.42, ease)); this.arm = this.fresh ? target : target < this.arm ? lerp(this.arm, target, damp(room < this.arm ? 0.03 : low < this.arm ? 0.09 : 0.16, dt)) : lerp(this.arm, target, damp(0.30, dt)); this.arm = Math.min(this.arm, room + 0.04);
+    const go = [Math.sin(hero.yaw), 0, Math.cos(hero.yaw)], ahead = hero.speed > 0.2 ? this.space.reach(pivot, go, hero.speed * LEADS.at(-1)) : 0; let pull = 0;
+    for (const after of LEADS) { const step = hero.speed * after; if (step > ahead) break; pull = Math.max(pull, (this.arm - this.space.reach(add(pivot, mul(go, step)), mul(f, -1), dist)) / after); }
+    const from = this.arm, target = Math.min(low, Math.max(0.42, ease)); this.arm = this.fresh ? target : target < this.arm ? lerp(this.arm, target, damp(room < this.arm ? 0.03 : low < this.arm ? 0.09 : 0.16, dt)) : lerp(this.arm, target, damp(0.30, dt)); if (!this.fresh && pull > 0) this.arm = Math.min(this.arm, Math.max(0.42, from - pull * dt)); this.arm = Math.min(this.arm, room + 0.04);
     const eye = add(pivot, mul(f, -this.arm)); eye[1] = Math.max(eye[1], this.space.heightAt(eye[0], eye[2]) + 0.24);
     const sway = 0.0016 * (1 + auto); const aim = norm(add(f, [noise2(t * 0.5, 2, 1) * sway, noise2(t * 0.6, 4, 2) * sway, noise2(t * 0.5, 7, 3) * sway])); this.fovRun = lerp(this.fovRun, smoothstep(2.4, 4.4, hero.speed), damp(0.35, dt));
     Object.assign(this.view, { position: eye, forward: aim, fov: lerp(46, 49, this.fovRun) * DEG }); this.fresh = false; this.inside = Math.hypot(eye[0] - at[0], eye[1] - at[1] - 0.1, eye[2] - at[2]) < 0.46; return this.view; // 벽에 밀려 몸에 닿으면 몸을 그리지 않는다

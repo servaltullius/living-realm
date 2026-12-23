@@ -45,7 +45,8 @@ const STYLES = {
   },
   // 옆 가르마에서 뒤로 넘겨 귀 뒤로 흘리고 등까지 기른 머리
   flowing: {
-    length: (c) => 29 + (c[1] + 8) * 1.05 + 5 * smoothstep(0, 8, c[2]), hang: -2, stray: 0, clear: true, down: 1100, wisps: 5,
+    length: (c) => 26.5 + (c[1] + 8) * 1.05 + 5 * smoothstep(0, 8, c[2]) + 7 * smoothstep(7.5, 0.5, Math.abs(c[0])) * smoothstep(4, -3, c[2]), uneven: [0.76, 1.10], gather: 0.045, hang: -2, // 등 가운데가 가장 길고, 다발마다 길이가 달라 끝단이 반듯하지 않다
+    stray: 0, clear: true, down: 1100, wisps: 5,
     lift: (c, t, p) => 0.28 + (0.58 - 0.08 * smoothstep(3, 9, c[1])) * Math.sin(Math.min(1, t * 1.8) * 1.7) * lerp(0.40, 1, smoothstep(0, 4, Math.abs(p[0] - 1.3))) * lerp(1, 0.42, smoothstep(3.5, 7, Math.abs(p[0]))), // 옆머리는 관자놀이에 붙는다
     flow: (c) => { const line = 1.3 + 0.35 * Math.sin(c[2] * 1.4), s = c[0] > line ? 1 : -1, top = smoothstep(2.5, 8.5, c[1]), b = smoothstep(1.5, -5.5, c[2]), front = smoothstep(0, 4, c[2]), brow = smoothstep(2.0, 6.5, c[2]) * smoothstep(10.5, 5.6, c[1]), part = smoothstep(0, 0.8, Math.abs(c[0] - line)); const mix = (x, y, z, d) => [lerp(x, 0.04 * s, d), lerp(y, -1.35, d), lerp(z, -0.16, d)]; const w = Math.abs(c[0]), along = [s * 1.1, clamp((HAIRLINE(w) + 0.25 - c[1]) * 0.6, -0.1, 0.9) - 0.15 * w, -0.5]; const main = mix(s * lerp(0.20, lerp(0.10, 0.80, part), top), lerp(lerp(-0.98, -0.72, front), -0.05, top), lerp(lerp(-0.62, -0.80, front), -0.62, top), b); return main.map((v, i) => lerp(v, along[i], brow)); },
   },
@@ -64,7 +65,7 @@ export function growHair(mesh, o, body, hat = null) {
     for (let i = 1; i < P; i++) {
       if (hat && hat.d(p) < 0.6) { p = mad(p, hat.n(p), -0.35); out.push(p); continue; }
       const t = i / (P - 1); const n = body.n(p), d = body.d(p); let f = stray ? [side * lerp(0.9, 0.25, t), lerp(0.5, -1.4, smoothstep(0, 0.35, t)), 0.35] : S.flow(p);
-      const free = stray ? 0 : smoothstep(S.hang + 2, S.hang - 3, p[1]); if (free > 0) f = [lerp(f[0], n[0] * 0.10, free), lerp(f[1], -1.5, free), lerp(f[2], n[2] * 0.10 - 0.10, free)]; if (free > 0) f[0] -= Math.sign(p[0]) * smoothstep(8, 12.5, Math.abs(p[0])) * 1.3; if (free > 0 && S.clear) f[0] += (p[0] < 0 ? -1 : 1) * smoothstep(6.8, 5.2, Math.abs(p[0])) * smoothstep(-3, 0, p[2]) * 1.1 * free; // 어깨 위의 머리는 팔로 흘러내리지 않고, 볼 옆의 머리는 턱 밑으로 파고들지 않는다
+      const free = stray ? 0 : smoothstep(S.hang + 2, S.hang - 3, p[1]); if (free > 0) f = [lerp(f[0], n[0] * 0.10, free), lerp(f[1], -1.5, free), lerp(f[2], n[2] * 0.10 - 0.10, free)]; if (free > 0) f[0] -= Math.sign(p[0]) * smoothstep(8, 12.5, Math.abs(p[0])) * 1.3; if (free > 0 && S.clear) f[0] += (p[0] < 0 ? -1 : 1) * smoothstep(6.8, 5.2, Math.abs(p[0])) * smoothstep(-3, 0, p[2]) * 1.1 * free; if (free > 0 && S.gather) f[0] -= p[0] * S.gather * smoothstep(-2, -7, p[2]) * free; // 어깨 위의 머리는 팔로 흘러내리지 않고, 볼 옆의 머리는 턱 밑으로 파고들지 않고, 등의 머리는 끝으로 갈수록 모인다
       const k = 1 / (Math.hypot(...f) || 1); f = [f[0] * k + a * wave + wild[0] * calm, f[1] * k + b * wave * 0.6 + wild[1] * calm, f[2] * k - a * b * wave + wild[2] * calm]; const fn = dot(f, n); f = norm(mad(f, n, -fn * (1 - free * 0.7)));
       const want = 0.12 + (stray ? 0.35 + 0.8 * Math.sin(t * 3.1) : S.lift(root.c, t, p) * lay) * press; const climb = clamp(((want - d) / step) * 0.55, -0.75, 0.95) * (1 - 0.8 * free * (d > want ? 1 : 0));
       dir = norm(add(mul(dir, i === 1 ? 0.35 : 0.55), mad(f, n, climb))); p = mad(p, dir, step); const deep = body.d(p), most = hat ? 0.22 : Infinity; if (deep < 0.1 || deep > most) p = mad(p, body.n(p), clamp(deep, 0.1, most) - deep); if (S.knot && !stray && Math.hypot(...sub(p, S.knot)) < 2.4) p = add(S.knot, mul(norm(sub(p, S.knot)), 2.4)); out.push(p);
@@ -72,7 +73,7 @@ export function growHair(mesh, o, body, hat = null) {
     return out;
   };
   const guides = []; const nc = Math.min(o.clumps ?? 420, roots.length);
-  for (let i = 0; i < nc; i++) { const r = roots[Math.floor(((i + rng.next()) / nc) * roots.length)]; const root = { c: cm(r.p), n: r.n }; const lay = lerp(0.45, 1.1, rng.next()); guides.push({ c: root.c, lay, L: rng.range(0.86, 1.08), wild: [rng.bell() * 0.20, rng.bell() * 0.14, rng.bell() * 0.16], root }); }
+  for (let i = 0; i < nc; i++) { const r = roots[Math.floor(((i + rng.next()) / nc) * roots.length)]; const root = { c: cm(r.p), n: r.n }; const lay = lerp(0.45, 1.1, rng.next()); guides.push({ c: root.c, lay, L: rng.range(...(S.uneven ?? [0.86, 1.08])), wild: [rng.bell() * 0.20, rng.bell() * 0.14, rng.bell() * 0.16], root }); }
   // 이마로 흘러내린 몇 가닥
   const front = guides.filter((g) => g.c[2] > 4 && g.c[1] > 4.5); for (let i = 0; i < (S.stray ?? 0) && front.length; i++) front.splice(Math.floor(rng.next() * front.length), 1)[0].stray = true;
   for (const g of guides) g.curve = grow(g.root, g.lay, S.length(g.c) * g.L * (g.stray ? 0.75 : 1), g.wild, g.stray);

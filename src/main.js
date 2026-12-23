@@ -24,7 +24,7 @@ async function start() {
   // 소리. 브라우저는 사용자가 누르기 전에는 소리를 막으므로 처음 누를 때 다시 켠다
   const { noises } = game, listen = async () => { if (broken) return; try { await noises.start(); } catch (e) { console.warn('소리를 켜지 못했습니다', e); input.any = null; ui.say('이 컴퓨터에서는 소리가 나지 않습니다', 5); } }; input.any = listen; noises.setVolume(ui.settings.volume);
   ui.changed = (k) => { if (k === 'quality') quality(); else if (k === 'volume') noises.setVolume(ui.settings.volume); };
-  const pause = () => { if (broken) return; input.paused = canvas.inert = true; input.release(); noises.pause(true); ui.pause(); }; halt = () => { input.paused = canvas.inert = true; input.release(); noises.end(); }; // 멈춘 동안 키보드의 초점은 메뉴 안에 머문다
+  const pause = () => { if (broken) return; input.paused = canvas.inert = true; input.release(); noises.pause(true); game.rest(); ui.pause(); }; halt = () => { input.paused = canvas.inert = true; input.release(); noises.end(); }; // 멈춘 동안 키보드의 초점은 메뉴 안에 머문다
   ui.resumed = () => { input.paused = canvas.inert = false; noises.pause(false); canvas.focus(); before = performance.now(); };
   document.addEventListener('visibilitychange', () => { before = performance.now(); }); let wasLocked = false; document.addEventListener('pointerlockchange', () => { if (wasLocked && !input.locked && !ui.paused && document.hasFocus()) pause(); wasLocked = input.locked; }); // Esc는 마우스를 놓으면서 멈춘다
 

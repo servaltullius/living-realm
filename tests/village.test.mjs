@@ -161,6 +161,10 @@ test('집과 울타리 사이에서 손을 놓아도 스스로 빠져나온다',
   for (const at of [[-4.5, -37.2], [-4.3, -34.5], [-4.7, -40.5]]) { const { player, reached } = steer(at, () => null, 200); assert.ok(reached > 0, `${at}에서 나오지 못하고 ${player.pos.map((v) => v.toFixed(1))}에 있다`); }
 });
 
+test('길 찾기 지도 바깥에서 손을 놓아도 마을로 돌아온다', () => {
+  for (const at of [[-88, 10], [-92, 60], [96, 20], [90, -60]]) { const { player } = steer(at, () => null, 60); assert.ok(Math.abs(player.pos[0]) < 76, `${at}에서 돌아오지 못하고 ${player.pos.map((v) => v.toFixed(1))}에 있다`); }
+});
+
 test('물가와 마을 끝을 따라 걸어도 몸이 튀지 않는다', () => {
   // [처음 자리, 미는 쪽]. 잔교 동쪽 물가, 잔교 옆 모래밭을 가로지르기, 잔교에 비껴 오르기, 농장 옆 숲의 끝자락, 남쪽 끝
   for (const [at, yaw] of [[[45, 100], 0.9], [[50, 96], 1.2], [[56, 90], 0.4], [[22, 99.3], -Math.PI / 2], [[12, 99.3], Math.PI / 2], [[18.1, 96], 0], [[17, 104], Math.PI / 2], [[17, 104], 0], [[-38, -11], Math.PI / 2], [[-28, 66], 1.9], [[36, 4], -1.6], [[2, -108], Math.PI], [[2, -108], 2.4]]) { const { most, player } = steer(at, () => yaw, 40); assert.ok(most < 0.06, `${at}에서 ${yaw} 쪽으로 걷다 한 장에 ${most.toFixed(2)}m 움직였다(${player.pos.map((v) => v.toFixed(1))})`); }

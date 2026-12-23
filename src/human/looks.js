@@ -10,7 +10,7 @@ export const HERO = {
   face: { beard: 0, beardLength: [0, 0], stubble: 0, brow: 520, browLift: -0.10, browTilt: 0.24, browThick: 0.72, lash: 1.6, color: [0.052, 0.028, 0.017], tip: [0.062, 0.034, 0.021] },
   wear: wearColors({ outer: [0.40, 0.355, 0.285], outerCloth: 'linen', trousers: [0.075, 0.066, 0.060], leather: [0.125, 0.060, 0.034], leatherDark: [0.066, 0.038, 0.026], linen: [0.62, 0.57, 0.48], cloak: [0.170, 0.034, 0.030], extra: [0.088, 0.078, 0.072], metal: [0.62, 0.47, 0.27], mud: [0.35, 0.5] }),
   cloth: { cloak: { length: 1.06, width: 1.32, weight: 1.5, trim: [0.110, 0.075, 0.034] }, skirt: { length: 0.52, flare: 2.05, cols: 60, rows: 14, stiff: 0.3, slot: 7, trim: [0.110, 0.075, 0.034] } },
-  motion: { sway: 1.40, width: 0.72, armOut: 10, toeOut: 5, swing: 1.05, loose: 1.7, energy: 1.8, warm: 1 },
+  motion: { sway: 1.40, width: 0.72, armOut: 14, toeOut: 5, swing: 1.05, loose: 1.7, energy: 1.8, warm: 1 },
 };
 
 // ── 마을 사람들 ─────────────────────────────────────────────────────────

@@ -425,10 +425,10 @@ const FENCE_CHUNK = 5; // 이만큼의 칸을 한 덩어리로 그린다
 
 /**
  * layout.js의 물건, 울타리, 등불을 모두 만들어 scene에 올린다. heightAt(x, z)는 땅 높이다.
- * colliders 막힌 곳, seats 앉을 자리(pos는 앉는 면의 엉덩이 자리, yaw는 앉은 사람이 보는 쪽), lights 등불, update(time) 등불을 일렁인다.
+ * colliders 막힌 곳, shields 카메라만 막는 지붕, seats 앉을 자리(pos는 앉는 면의 엉덩이 자리, yaw는 앉은 사람이 보는 쪽), lights 등불, update(time) 등불을 일렁인다.
  */
 export function buildProps(world, scene, heightAt) {
-  const colliders = [], seats = [], lights = [], wild = (x, z) => { const r = nearestRoad(x, z); return r.d > r.width / 2 + 0.2 && Math.hypot(x - SQUARE.center[0], z - SQUARE.center[1]) > SQUARE.radius; };
+  const colliders = [], shields = [], seats = [], lights = [], wild = (x, z) => { const r = nearestRoad(x, z); return r.d > r.width / 2 + 0.2 && Math.hypot(x - SQUARE.center[0], z - SQUARE.center[1]) > SQUARE.radius; };
   const raise = (make, label, [ax, az], yaw, seed, nth) => {
     const c = Math.cos(yaw), s = Math.sin(yaw), base = heightAt(ax, az), k = new Kit(new Random(seed)), loose = new Kit(k.R), to = (x, z) => [ax + x * c + z * s, az - x * s + z * c], first = colliders.length, at = ([x, y, z]) => { const p = to(x, z); return [p[0], base + y, p[1]]; };
     const ground = (x, z) => heightAt(...to(x, z)) - base;
@@ -437,7 +437,7 @@ export function buildProps(world, scene, heightAt) {
       toward: (x, z) => { const dx = x - ax, dz = z - az, l = Math.hypot(dx, dz); return [(dx * c - dz * s) / l, (dx * s + dz * c) / l]; },
       solid: (x, z, hx, hz, height, turn = 0) => colliders.push({ at: to(x, z), half: [hx, hz], yaw: yaw + turn, height }), post: (x, z, r, height) => colliders.push({ at: to(x, z), r, height }),
       seat: (x, y, z, turn) => seats.push({ pos: at([x, y, z]), yaw: yaw + turn }), light: (l) => lights.push({ ...l, pos: at(l.pos) }),
-    }, nth);
+    }, nth); for (const q of k.shields) shields.push({ center: at(q.center), half: q.half, axes: q.axes.map(([x, y, z]) => [x * c + z * s, y, z * c - x * s]) });
     weather(k, ground); weather(loose, ground);
     if (GRASSY.has(label)) for (const q of colliders.slice(first)) {
       if (!wild(...q.at)) continue; const dx = q.at[0] - ax, dz = q.at[1] - az, x = dx * c - dz * s, z = dx * s + dz * c, a = (q.yaw ?? yaw) - yaw, ca = Math.cos(a), sa = Math.sin(a), [hx, hz] = q.half ?? [0, 0];
@@ -454,5 +454,5 @@ export function buildProps(world, scene, heightAt) {
     for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]], dx = b[0] - a[0], dz = b[1] - a[1]; colliders.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], half: [Math.hypot(dx, dz) / 2 + 0.08, 0.10], yaw: Math.atan2(-dz, dx), height: 1.15 }); }
   });
   scene.lights.push(...lights); const calm = lights.map((l) => l.intensity);
-  return { colliders, seats, lights, update(time) { lights.forEach((l, i) => { l.intensity = calm[i] * (0.94 + 0.07 * noise2(time * 1.9 + i * 13, i) + 0.05 * noise2(time * 7.3 + i * 29, i + 40)); }); } };
+  return { colliders, shields, seats, lights, update(time) { lights.forEach((l, i) => { l.intensity = calm[i] * (0.94 + 0.07 * noise2(time * 1.9 + i * 13, i) + 0.05 * noise2(time * 7.3 + i * 29, i + 40)); }); } };
 }

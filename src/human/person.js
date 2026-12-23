@@ -5,7 +5,10 @@ import { PART } from './extract.js';
 import { growHair, growFaceHair } from './hair.js';
 import { LAYER } from '../gpu/materials.js';
 import { Wear } from './wear.js';
+import { blank, keep, measure } from './nape.js';
 import { clamp, dot, mad, quatRotate } from '../core/math.js';
+
+const LONG = ['flowing', 'long']; // 어깨 아래로 내려와 흔들리는 머리 모양
 
 /** 눈알 그물. 앞쪽에 각막이 볼록하다. a와 uv에 눈알 좌표를 담는다. */
 function eyeMesh(gpu) {
@@ -45,7 +48,7 @@ export class Person {
     this.pose.narrow = 0.10 * (look.shape.feminine ?? 0); this.pose.lower = 0.14 + 0.03 * (look.shape.feminine ?? 0); this.position = [0, 0, 0]; this.drawables = []; this.tufts = []; this.share = 1; this.boneData = new Float32Array(BONE_COUNT * 24); this.first = true;
   }
   async build(ex, only) {
-    const { gpu, renderer } = this.world; const { look } = this; const grain = { face: 1, hands: 1, cloth: 1, ...look.grain }; const shape = look.shape;
+    const { gpu, renderer } = this.world; const { look } = this; const grain = { face: 1, hands: 1, cloth: 1, ...look.grain }; const shape = { ...look.shape, skirt: look.cloth?.skirt ? 1 : 0 };
     this.bones = gpu.storage(this.boneData.byteLength, 'bones');
     const cells = { head: 0.115, hands: 0.13, tunic: 0.46, trousers: 0.55, gear: 0.34, boots: 0.40, cowl: 0.46 }; if (look.cloth && !look.cloth.cloak && !(shape.hood ?? 1)) delete cells.cowl; if (shape.hat) cells.hat = 0.34; for (const k of look.skip ?? []) delete cells[k];
     const part = {};
@@ -60,24 +63,32 @@ export class Person {
     put('eye', eyeMesh(gpu), eyeGroup, { castShadow: false, label: 'eye' });
     const wearMesh = ex.skinned(Object.values(wear)); if (wearMesh.indexCount) put('garment', wearMesh, wearGroup, { label: 'wear' });
     this.triangles = { skin: skinMesh.indexCount / 3, wear: wearMesh.indexCount / 3 };
-    if (look.cloth && !only) { this.wear = new Wear(this, look.cloth, look.wear.slots); this.drawables.push(...this.wear.drawables); }
+    if (look.cloth && !only) { this.wear = new Wear(this, look.cloth, look.wear.slots); this.drawables.push(...this.wear.drawables); if (look.cloth.cloak && LONG.includes(look.hair.style)) this.nape = { cloak: this.wear.sheets.at(-1).cloth, table: blank(), buffer: gpu.storage(blank(), 'nape') }; }
     const addHair = (h, o) => {
       if (!h.strands) return;
       const u = gpu.uniform(new Float32Array([...o.root, o.rough ?? 0.13, ...o.tip, BONE.chest, h.points, o.minPx ?? 0.85, o.grey ?? 0, o.wide ?? 1, 0, 0, 0, 0, 0, 0, 0, 0]), 'hair');
-      const group = renderer.group('hair', { 0: this.bones, 1: u, 2: gpu.storage(h.pts, 'hairPts'), 3: gpu.storage(h.info, 'hairInfo') });
+      const group = renderer.group('hair', { 0: this.bones, 1: u, 2: gpu.storage(h.pts, 'hairPts'), 3: gpu.storage(h.info, 'hairInfo'), 4: (o.loose && this.nape?.buffer) || (this.world.bareNape ??= gpu.storage(blank(), 'nape')) });
       const each = (h.points - 1) * 6, drawable = new Drawable({ family: 'hair', vertex: [], index: null, indexCount: h.strands * each, group, radius: 1.3, maxCascade: 1, castShadow: o.shadow ?? true, label: 'hair' }); this.drawables.push(drawable); if (o.loose) (this.hairs ??= []).push(u); this.tufts.push({ drawable, uniform: u, strands: h.strands, each, wide: o.wide ?? 1 });
     };
     if (!head || (only && !only.includes('hair'))) return;
-    const body = await ex.around(only ? [PART.head] : [PART.head, PART.tunic, ...(cells.cowl ? [PART.cowl] : []), ...(cells.gear ? [PART.gear] : [])], shape); const hat = cells.hat ? await ex.around([PART.hat], shape) : null; const { face, hair } = look; this.long = ['flowing', 'long'].includes(hair.style);
+    const body = await ex.around(only ? [PART.head] : [PART.head, PART.tunic, ...(cells.cowl ? [PART.cowl] : []), ...(cells.gear ? [PART.gear] : [])], shape); const hat = cells.hat ? await ex.around([PART.hat], shape) : null; const { face, hair } = look; this.long = LONG.includes(hair.style);
     addHair(growHair(head, hair, body, hat), { ...hair, loose: true }); const short = { root: face.color ?? hair.root, tip: face.tip ?? hair.tip, grey: face.grey ?? hair.grey, rough: 0.16 };
     const f = growFaceHair(head, { ...face, seed: hair.seed, eyeOpen: shape.eyeOpen, wide: shape.faceWidth, feminine: shape.feminine }); addHair(f.face, { ...short, shadow: face.beard > 0 }); addHair(f.lashes, { ...short, tip: short.root, grey: 0, shadow: false });
   }
   /** 자세를 그래픽 카드로 보내고 천을 dt만큼 움직인다. air: { wind(x, y, z, out), floor(x, z) } */
   update(dt, air) {
-    this.pose.solve(); const half = this.boneData.length / 2; const m = this.pose.pack(this.scale, this.position);
+    this.pose.solve(); const half = this.boneData.length / 2, fresh = this.first; const m = this.pose.pack(this.scale, this.position); this.wear?.update(dt, air); // 허리에 찬 것은 치마를 움직인 다음에 자리가 정해진다
     if (this.first) { this.boneData.set(m, half); this.first = false; } else this.boneData.copyWithin(half, 0, half);
-    this.boneData.set(m, 0); this.world.gpu.queue.writeBuffer(this.bones, 0, this.boneData); this.wear?.update(dt, air); this.swing(dt, air);
+    this.boneData.set(m, 0); this.world.gpu.queue.writeBuffer(this.bones, 0, this.boneData); this.drape(fresh); this.swing(dt, air);
     const c = [this.position[0], this.position[1] + 0.95 * this.scale, this.position[2]]; for (const d of this.drawables) d.center = c;
+  }
+  /** 망토의 겉을 새로 재어 긴 머리칼이 그 위에 얹히게 한다. */
+  drape(fresh) { if (!this.nape) return; const { cloak, table } = this.nape, chest = BONE.chest * 12; if (!fresh) this.settle(false); measure(cloak, this.pose.matrices.subarray(chest, chest + 12), table); if (fresh) this.settle(false); this.world.gpu.queue.writeBuffer(this.nape.buffer, 0, table); }
+  /** 지난 장의 망토 겉을 지금 것으로 맞춘다. */
+  settle(send = true) { if (!this.nape) return; const { table, buffer } = this.nape; keep(table); if (send) this.world.gpu.queue.writeBuffer(buffer, 0, table); }
+  /** 멈춘 동안 부른다. 지난 장의 자리를 지금 자리로 맞춰, 서 있는 몸이 움직이는 것처럼 번지지 않게 한다. */
+  rest() {
+    const { queue } = this.world.gpu, half = this.boneData.length / 2, x = this.sway?.shown; this.boneData.copyWithin(half, 0, half); queue.writeBuffer(this.bones, 0, this.boneData); this.wear?.rest(); this.settle(); if (x) for (const u of this.hairs ?? []) queue.writeBuffer(u, 48, new Float32Array([...x, 0, ...x, 0]));
   }
   /** 카메라까지의 거리(m)에 맞춰 그림자를 그 자리를 덮는 단계까지만 드리운다. 해 질 녘 그림자는 4m쯤 되므로 넉넉히 잡는다. 머리칼은 가까운 두 단계에만 그린다. */
   shade(far) { const last = far < 6 ? 1 : far < 40 ? 2 : 3; if (last === this.shaded) return; this.shaded = last; for (const d of this.drawables) d.maxCascade = d.family === 'hair' ? Math.min(last, 1) : last; }

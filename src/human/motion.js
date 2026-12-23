@@ -88,6 +88,11 @@ class Spring {
 const strideRate = (v) => lerp(0.95 * Math.pow(Math.max(v, 0.25) / 1.35, 0.52), 1.36 + 0.05 * (v - 3.5), smoothstep(1.9, 2.7, v)); // 초당 두 걸음 주기 수
 const runWeight = (v) => smoothstep(1.95, 2.65, v);
 
+/** 음수에서 0, 양수에서 그대로인 값을 매끄럽게 잇는다. */
+const above = (x, soft = 0.04) => (x + Math.sqrt(x * x + soft * soft) - soft) / 2;
+/** 윗몸이 골반에 견줘 팔 쪽으로 기운 각과 팔 뒤로 비틀린 각 가운데 팔이 바깥으로 되돌리는 몫. 더 키우면 팔을 뻗치고 걷는다 */
+const HANG = { tilt: 1.0, wrung: 0.4 };
+
 const KAPPA = 0.045; // 사람의 눈동자는 보는 곳보다 조금 바깥을 향해 있다. 이것이 없으면 두 눈이 몰려 보인다
 /** style: 사람마다의 버릇. 모두 1 또는 0이 보통이다. loose: 윗몸이 걸음을 따라 움직이는 정도, warm: 눈가의 웃음 */
 const STYLE = { swing: 1, width: 1, toeOut: 7, stoop: 0, bob: 1, sway: 1, energy: 1, armOut: 9, curl: 1, loose: 1, warm: 0 };
@@ -184,10 +189,12 @@ export class Motion {
     const headQ = quatMul(Qy, quatMul(quatY(s.hy.x), quatMul(quatZ(leanS * 0.3 + chestRoll * 0.3 * style.loose + Math.sin(ph - 0.5) * 0.9 * (style.loose - 1) * DEG * g + n.head * 0.012), quatX(s.hx.x + leanF * 0.10 + Math.cos(2 * ph - 1.5) * 1.6 * (style.loose - 1) * DEG * g)))); Q.head = headQ; Q.neck = nlerp(quatMul(chest, quatX(0.10)), headQ, 0.45);
 
     // ── 팔. 다리와 엇갈려 흔들리고, 팔꿈치는 앞으로 나올 때 더 굽는다. 딛는 쪽 어깨는 내려앉는다 ──
+    // 팔은 어깨에 매달려 아래로 늘어진다. 윗몸이 팔 쪽으로 기울거나 팔을 뒤로 빼며 비틀리면 몸통에 묶인 팔은 골반 속으로 들어가므로 그만큼 바깥으로 되돌린다.
+    const inHips = quatMul(quatConj(pelvis), chest), upIn = quatRotate(inHips, [0, 1, 0]), foreIn = quatRotate(inHips, [0, 0, 1]), tilt = Math.atan2(upIn[0], upIn[1]), wrung = Math.atan2(foreIn[0], foreIn[2]);
     this.arms = [1, -1].map((sd, i) => {
       const p = ph + i * Math.PI, sw = style.swing * lerp(amp, 1, run); const a = -Math.cos(p - 0.10); const nn = i ? n.armR : n.armL;
       const flex = lerp(1.5 + nn * 2.2, lerp(1 + 19 * a * sw, -6 + 33 * a * sw, run), g) * DEG, elbow = lerp(15 + nn * 3, lerp(17 + 13 * (0.5 + 0.5 * Math.sin(p - 1.9)) * sw + 5 * a, 90 + 15 * a, run), g) * DEG;
-      const out = lerp(style.armOut + 1.5, lerp(style.armOut, style.armOut + 6, run), g) * DEG, twist = lerp(4, lerp(6, 24 + 6 * a, run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, 3 * DEG, run) * g);
+      const out = lerp(style.armOut + 1.5, lerp(style.armOut, style.armOut + 6, run), g) * DEG + HANG.tilt * above(sd * tilt) + HANG.wrung * above(sd * wrung), twist = lerp(4, lerp(6, 4 - 2 * a, run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, 3 * DEG, run) * g);
       const drop = Math.sin(ph + 0.35) * sd * 2.4 * (style.loose - 1) * DEG * g * (1 - run); return { side: sd, flex, elbow, out, twist, lift: lift - drop, wrist: lerp(4, lerp(6 - 5 * a, 2, run), g) * DEG, curl: lerp(20 * style.curl, lerp(23 * style.curl, 52, run), g) * DEG, hand: null };
     });
     c.act?.(this, Q, c, dt);

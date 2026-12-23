@@ -25,7 +25,7 @@ export const FAMILIES = {
   grass: { shader: 'grass', vertex: [], bindings: [ro(0, V), uni(1, V)], cull: 'none' },
   skin: { shader: 'skin', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1)], sss: true, shadowCull: 'none' },
   eye: { shader: 'eye', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1)] },
-  hair: { shader: 'hair', vertex: [], bindings: [ro(0, V), uni(1), ro(2, V), ro(3, V)], cull: 'none', alphaTest: true },
+  hair: { shader: 'hair', vertex: [], bindings: [ro(0, V), uni(1), ro(2, V), ro(3, V), ro(4, V)], cull: 'none', alphaTest: true },
   terrain: { shader: 'terrain', vertex: [attrs([[0, 'float32x3'], [1, 'snorm16x4'], [2, 'snorm16x4'], [3, 'unorm8x4']])], bindings: [{ binding: 0, visibility: F, texture: {} }, uni(1)] },
   water: { shader: 'water', vertex: [attrs([[0, 'float32x3'], [1, 'snorm16x4']])], bindings: [{ binding: 0, visibility: F, texture: {} }, uni(1), { binding: 2, visibility: F, texture: {} }], transparent: true, blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } },
   cloth: { shader: 'cloth', vertex: [], bindings: [ro(0, V), uni(1)], cull: 'none' },

@@ -13,11 +13,11 @@ const BOUNDS = {
 
 /** 한 사람의 생김새. human_head.wgsl의 prm과 짝이다. */
 export function packShape(s) {
-  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, ...s };
+  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, skirt: 0, ...s };
   return new Float32Array([
     d.faceWidth, d.faceLength, d.nose, d.jaw, d.brow, d.cheek, d.lips, d.eyeOpen, d.age, d.ears, d.noseBridge, d.chin,
     d.feminine, d.weight, d.muscle, d.smile, d.bootTop, d.cuff, 0, 0,
-    d.vest, d.bracers, d.knife, d.hood, d.hat, 0, 0, 0,
+    d.vest, d.bracers, d.knife, d.hood, d.hat, d.skirt, 0, 0,
   ]);
 }
 

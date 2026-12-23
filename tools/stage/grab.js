@@ -10,7 +10,7 @@ export async function setup(w = 1280, h = 720) {
   const s = {
     d, game,
     /** 주인공을 그 자리에 세우고 3초 가라앉힌다. 돌려주는 at(dx, y, dz)는 발밑에서 잰 세계 자리다. */
-    async stand(x, z, yaw) { const p = game.player; p.pos = [x, game.space.heightAt(x, z), z]; p.yaw = yaw; p.speed = 0; p.auto = false; p.idle = -60; p.goal = null; p.motion.place(p.pos, yaw, game.space.heightAt); await d.run(3); return (dx, y, dz) => [p.pos[0] + dx, p.pos[1] + y, p.pos[2] + dz]; },
+    async stand(x, z, yaw) { const p = game.player; p.pos = [x, game.space.heightAt(x, z), z]; p.yaw = yaw; p.speed = 0; p.auto = false; p.idle = -60; p.drop(); p.motion.place(p.pos, yaw, game.space.heightAt); await d.run(3); return (dx, y, dz) => [p.pos[0] + dx, p.pos[1] + y, p.pos[2] + dz]; },
     /** 게임 카메라로 count장. each(i)로 장마다 누를 단추를 바꾼다. */
     async film(name, count, each) { game.renderer.historyReset = true; for (let i = 0; i < count; i++) { each?.(i); await d.shot(`${name}_${String(i).padStart(3, '0')}.jpg`, i ? 2 : 16); sign.textContent = `${name} ${i + 1}/${count}`; } },
     /** 주인공 앞쪽에서 함께 물러나며 찍는다. ahead 앞 거리, side 옆 거리, up 높이 */

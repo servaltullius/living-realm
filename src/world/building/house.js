@@ -54,7 +54,7 @@ export function house(k, b, ground, out) {
   let top = F + H1, up = box;
   if (two) {
     up = { ...box, z1: hd + jet }; const y = top; jetty(k, box, jet, y, st); top = y + 0.24;
-    const wins = (L, w) => openings(R, L, top, H2, { windows: w, lit: b.lit, shutters: shut, upper: true }); story(k, up, top, top + H2, { front: wins(b.w, 0.9), back: wins(b.w, 0.4), right: blank(1, wins(b.d + jet, 0.45)), left: blank(-1, wins(b.d + jet, 0.45)) }, { ...st, wear: st.wear * 0.85 }, out); top += H2;
+    const wins = (L, w) => openings(R, L, top, H2, { windows: w, lit: b.lit, shutters: shut, upper: true }); story(k, up, top, top + H2, { front: wins(b.w, 0.9), back: wins(b.w, 0.4), right: blank(1, wins(b.d + jet, 0.45)), left: blank(-1, wins(b.d + jet, 0.45)) }, { ...st, wear: st.wear * 0.85 }, out); top += H2; k.shield([0, (y + top) / 2, hd + jet / 2], [hw, (top - y) / 2, jet / 2]);
   }
   const depth = (up.z1 - up.z0) / 2, zc = (up.z1 + up.z0) / 2, roof = new Gable({ x0: -hw, x1: hw, zc, half: depth, wallY: top + 0.17, pitch: (isThatch ? R.range(49, 52) : R.range(46, 51)) * Math.PI / 180, over: isThatch ? 0.42 : R.range(0.42, 0.52), verge: isThatch ? 0.36 : R.range(0.34, 0.46), sag: R.range(0.07, 0.15), flare: isThatch ? 0.05 : R.range(0.08, 0.15), seed: b.seed });
   const atticLit = R.next() < b.lit * 0.6; around(k, up, (face, L) => { if (face !== 'left' && face !== 'right') return; const s = face === 'right' ? 1 : -1, line = (u) => { const p = k.point([u, 0, 0]); return roof.heightAt(p[0], p[2]) - 0.05; }; gable(k, L, top, line, st, out, { window: chimneyWall(s) ? null : { w: 0.52, h: 0.62, lit: atticLit && s > 0 } }); });

@@ -12,6 +12,7 @@ const LAMP_SHADOW_SIZE = 1024;
 export const MAX_LAMP_SHADOWS = 4;
 export const MAX_LIGHTS = 48;
 const LIGHT_BYTES = 128;
+const STAMPS = 24; // 한 장에서 시간을 잴 수 있는 단계의 수. 모자라면 마지막 단계가 빠져 실제보다 짧게 잰다
 const BLOOM_LEVELS = 6;
 const AO_FULL_ROWS = 1300; // 이보다 줄이 많은 화면에서는 틈 어둠을 절반 크기로 구한다. 화질 단계를 내려도 창이 그대로면 바뀌지 않는다
 const HALTON = Array.from({ length: 16 }, (_, i) => {
@@ -144,8 +145,8 @@ export class Renderer {
     gpu.dispatchNow(cp.multi, [gpu.bind(cp.multi, { 0: this.multiTex, 1: this.transTex, 2: gpu.linear })], 4, 4);
 
     if (device.features.has('timestamp-query')) {
-      this.query = device.createQuerySet({ type: 'timestamp', count: 32 });
-      this.queryBuf = device.createBuffer({ size: 256, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+      this.query = device.createQuerySet({ type: 'timestamp', count: STAMPS * 2 });
+      this.queryBuf = device.createBuffer({ size: STAMPS * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
       this.queryPool = [];
     }
     this.skyDirty = true;
@@ -266,7 +267,7 @@ export class Renderer {
     this.bg.skyView ??= gpu.bind(cp.skyView, { 0: this.skyTex, 1: this.transTex, 2: this.multiTex, 3: gpu.linear, 4: this.skyUniform });
     this.bg.clouds ??= this.cloudPages.map((page) => gpu.bind(cp.clouds, { 0: page, 1: this.transTex, 2: this.skyTex, 3: gpu.linear, 4: this.skyUniform, 5: this.sliceUniform }));
     this.bg.fade ??= [0, 1, 2].map((i) => gpu.bind(cp.cloudFade, { 0: this.cloudTex, 1: this.cloudPages[(i + 1) % 3], 2: this.cloudPages[(i + 2) % 3], 3: this.fadeUniform }));
-    let p = enc.beginComputePass({ label: 'sky' });
+    let p = enc.beginComputePass({ label: 'sky', timestampWrites: this.stamp('sky') });
     p.setPipeline(cp.skyView); p.setBindGroup(0, this.bg.skyView); p.dispatchWorkgroups(32, 24);
     p.setPipeline(cp.clouds); for (const page of all ? [0, 1, 2] : [this.cloudPage]) { p.setBindGroup(0, this.bg.clouds[page]); p.dispatchWorkgroups(this.cloudSize / 8, rows / 8); }
     p.setPipeline(cp.cloudFade); p.setBindGroup(0, this.bg.fade[this.cloudPage]); p.dispatchWorkgroups(this.cloudSize / 8, this.cloudSize / 8);
@@ -282,7 +283,7 @@ export class Renderer {
       filter: [0, 1, 2, 3, 4, 5].map((m) => gpu.bind(cp.envFilter, { 2: gpu.linear, 4: mipView(this.envTex, m), 5: this.envCapture, 7: this.mipUniforms[m] })),
       sh: gpu.bind(cp.envSH, { 2: gpu.linear, 5: this.envCapture, 6: this.shBuf }),
     };
-    p = enc.beginComputePass({ label: 'env' });
+    p = enc.beginComputePass({ label: 'env', timestampWrites: this.stamp('env') });
     p.setPipeline(cp.envCapture); p.setBindGroup(0, this.bg.env.capture); p.dispatchWorkgroups(32, 32);
     p.setPipeline(cp.envDown);
     this.bg.env.down.forEach((g0, i) => { p.setBindGroup(0, g0); p.dispatchWorkgroups(Math.max(1, 16 >> i), Math.max(1, 16 >> i)); });
@@ -386,7 +387,7 @@ export class Renderer {
   }
 
   stamp(name) {
-    if (!this.query || this.stampNames.length * 2 >= 30) return undefined;
+    if (!this.query || this.stampNames.length >= STAMPS) return undefined;
     const i = this.stampNames.push(name) - 1;
     return { querySet: this.query, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
   }
@@ -495,8 +496,8 @@ export class Renderer {
     if (this.query) {
       const n = this.stampNames.length;
       enc.resolveQuerySet(this.query, 0, n * 2, this.queryBuf, 0);
-      read = this.queryPool.pop() ?? gpu.device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      enc.copyBufferToBuffer(this.queryBuf, 0, read, 0, 256);
+      read = this.queryPool.pop() ?? gpu.device.createBuffer({ size: STAMPS * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      enc.copyBufferToBuffer(this.queryBuf, 0, read, 0, STAMPS * 16);
     }
     gpu.queue.submit([enc.finish()]);
     if (read) {

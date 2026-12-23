@@ -26,10 +26,15 @@ export class Gable {
 /** side마다 면이 바깥을 보게 하는 patch의 i 순서. */
 const across = (roof, side, i, n) => { const f = side > 0 ? i / (n - 1) : 1 - i / (n - 1); return roof.x0 + (roof.x1 - roof.x0) * f; };
 
+/** 지붕 한 면을 카메라가 뚫지 못하는 판으로 알린다. lo와 hi는 지붕면에서 잰 판의 아래와 위다. */
+function shield(k, roof, side, lo, hi) {
+  const low = lo - roof.sag * 0.7, m = (low + hi) / 2, t = roof.S / 2; k.shield([roof.xm, roof.yE + t * roof.s + m * roof.c, roof.zc + side * (roof.run - t * roof.c + m * roof.s)], [roof.hx, (hi - low) / 2, t], [[1, 0, 0], [0, roof.c, side * roof.s], [0, roof.s, -side * roof.c]]);
+}
+
 /** 지붕널 밑판. 아래에서 보이는 널과, 너와 사이로 비치는 어두운 바닥이다. */
 export function deck(k, roof, side, st, keep = null, lift = -0.03) {
   const cell = keep ? 0.22 : 0.85, t0 = 0, t1 = roof.S, nx = Math.max(3, Math.round((roof.x1 - roof.x0) / cell)), nt = Math.max(2, Math.round((t1 - t0) / cell));
-  k.use(MAT.planks, st.under, 0, 0.72 * (st.shade ?? 1));
+  shield(k, roof, side, -0.18, 0.08); k.use(MAT.planks, st.under, 0, 0.72 * (st.shade ?? 1));
   k.patch(nx, nt, (i, j, p) => { const t = t1 + (t0 - t1) * (j / (nt - 1)); roof.at(side, across(roof, side, i, nx), t, lift - 0.012, p); p[3] = t; p[4] = p[0]; }, null, keep);
   k.use(MAT.shingle, [0.12, 0.11, 0.10], 0, 0.35);
   k.patch(nx, nt, (i, j, p) => { const t = t0 + (t1 - t0) * (j / (nt - 1)); roof.at(side, across(roof, side, i, nx), t, lift + 0.002, p); p[3] = p[0]; p[4] = t; }, null, keep);
@@ -101,6 +106,7 @@ export function thatch(k, roof, st, o = {}) {
   const courses = (x, t) => { const f = t / 0.46 + 0.35 * noise2(x * 0.8 + seed, 77); return 0.020 * (1 - (f - Math.floor(f))); };
   const skin = (side, x, t, p) => { const e = Math.max(0, 1 - Math.max(t, 0) / 0.22); return roof.at(side, x, t, (th * (1 - 0.22 * e * e) + swell(x, t, side) + courses(x, t)) * round(x), p); };
   const straw = (x, t, side, shade) => { const n = noise2(x * 0.7 + seed, t * 0.6 + side * 3), m = Math.max(0, (o.mossy ?? 0.3) * (0.7 + 0.9 * noise2(x * 0.5 + side * 21 + seed, t * 0.45)) + 0.10 * (1 - t / roof.S)); const s = shade * (0.94 + 0.16 * n); k.paint(st.roof[0] * s, st.roof[1] * s, st.roof[2] * s, m, 1); };
+  for (const side of [1, -1]) shield(k, roof, side, 0, th);
   // 겉: 앞 처마에서 용마루를 넘어 뒤 처마까지
   const shell = (side, h, x, p) => {
     if (h === nt) { skin(1, x, roof.S, q); skin(-1, x, roof.S, q2); p[0] = x; p[1] = (q[1] + q2[1]) / 2 + th * 0.30; p[2] = roof.zc; return p; }

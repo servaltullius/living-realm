@@ -30,6 +30,7 @@ export function smithy(k, b, ground, out) {
   const post = (x, z, w = 0.23) => { k.use(MAT.timber, st.wood, 0.1); k.hewn([x, F, z], [x, top, z], w, w, OUT, { caps: 0, wane: 0.03, bend: R.bell() * 0.02 }); }, fz = hd - 0.13, front = [-hw + 0.13, -1.95, mid - 0.02]; for (const x of front) { post(x, fz); k.use(MAT.slab, stoneTint(R, st)); k.block([x, F + 0.03, fz], [0.20, 0.07, 0.20], FACE.ALL & ~FACE.B, { round: 0.03, irregular: 0.08 }); }
   for (const [x, z] of [[-hw + 0.1, -hd + 0.1], [hw - 0.085, -hd + 0.085], [hw - 0.085, hd - 0.085], [-hw + 0.1, -hd + deep]]) post(x, z, 0.25);
   k.use(MAT.timber, st.wood); k.hewn([-hw - 0.2, top - 0.05, fz], [mid + 0.1, top - 0.05, fz], 0.21, 0.25, UP, { wane: 0.03 }); for (const [a, c] of [[[-hw + 0.1, top - 0.06, -hd - 0.1], [-hw + 0.1, top - 0.06, hd + 0.1]], [[-hw, top - 0.06, -hd + 0.08], [mid, top - 0.06, -hd + 0.08]], [[-3.25, top - 0.02, -hd - 0.12], [-3.25, top - 0.02, hd + 0.14]], [[-0.75, top - 0.02, -hd - 0.12], [-0.75, top - 0.02, hd + 0.14]]]) { k.use(MAT.timber, st.wood); k.hewn(a, c, 0.19, 0.22, UP, { wane: 0.028 }); }
+  k.shield([(mid - hw) / 2, top + 0.02, 0], [open / 2 + 0.2, 0.16, hd + 0.14]); // 들보 사이로 카메라가 올라가면 들보가 주인공을 가린다
   front.forEach((x, i) => { for (const s of [-1, 1]) { if ((s < 0 && i === 0) || (s > 0 && i === 2)) continue; k.use(MAT.timber, st.wood); k.hewn([x + s * 0.07, top - 0.82, fz], [x + s * 0.68, top - 0.12, fz], 0.12, 0.14, OUT, { bend: s * -0.08, caps: 0, seg: 0.14, wane: 0.02 }); } });
 
   // 다진 흙바닥과 앞줄의 판석

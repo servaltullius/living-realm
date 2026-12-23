@@ -1,4 +1,6 @@
-"""motion_export.mjs가 만든 JSON을 motion_check.py가 읽는 npz로 바꾼다.  python tests/motion_npz.py 폴더"""
+"""motion_export.mjs가 만든 JSON을 numpy로 읽는 npz로 바꾼다. 걸음새를 바깥 도구로 견줄 때 쓴다. 발 미끄러짐은 motion.test.mjs가 잰다.
+    python tests/motion_npz.py 폴더
+"""
 import glob
 import json
 import sys

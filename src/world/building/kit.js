@@ -13,7 +13,7 @@ export const FACE = { R: 1, L: 2, T: 4, B: 8, F: 16, K: 32, ALL: 63 };
 export class Kit extends MeshBuilder {
   constructor(random) {
     super();
-    this.R = random; this.xf = null; this.tmp = new Float64Array(5 * 4096); this.out = new Float64Array(5);
+    this.R = random; this.xf = null; this.tmp = new Float64Array(5 * 4096); this.out = new Float64Array(5); this.shields = [];
     this.use(MAT.timber);
   }
 
@@ -33,6 +33,9 @@ export class Kit extends MeshBuilder {
   /** 지금 틀의 자리와 방향을 건물 좌표로 바꾼다. */
   point(p) { const m = this.xf; return m ? [m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9], m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10], m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + m[11]] : [...p]; }
   turn(d) { const m = this.xf; return m ? [m[0] * d[0] + m[3] * d[1] + m[6] * d[2], m[1] * d[0] + m[4] * d[1] + m[7] * d[2], m[2] * d[0] + m[5] * d[1] + m[8] * d[2]] : [...d]; }
+
+  /** 머리 위나 벽 밖으로 내민 덩어리를 카메라가 뚫지 못하게 알린다. 사람의 걸음은 막지 않는다. axes는 half를 재는 세 방향이다. */
+  shield(center, half, axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) { this.shields.push({ center: this.point(center), half, axes: axes.map((a) => this.turn(a)) }); }
 
   grow() {
     this.cap *= 2;

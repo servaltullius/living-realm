@@ -14,10 +14,10 @@ const INDOORS = 1; // 문턱 안쪽에 두는 바닥의 깊이(m)
 
 /**
  * layout.js의 건물을 지어 scene에 올린다. heightAt(x, z)는 땅 높이다.
- * chimneys 연기가 나오는 자리, doors 문턱 앞의 자리와 바깥을 보는 방향, colliders 막힌 상자, floorAt(x, z) 건물이 만든 발 디딜 높이, windows 창 목록과 불 켜고 끄기.
+ * chimneys 연기가 나오는 자리, doors 문턱 앞의 자리와 바깥을 보는 방향, colliders 막힌 상자, shields 카메라만 막는 지붕과 내민 층, floorAt(x, z) 건물이 만든 발 디딜 높이, windows 창 목록과 불 켜고 끄기.
  */
 export function buildBuildings(world, scene, heightAt, list = BUILDINGS) {
-  const chimneys = [], doors = {}, colliders = [], floors = [], panes = [], glass = new Instances();
+  const chimneys = [], doors = {}, colliders = [], shields = [], floors = [], panes = [], glass = new Instances();
   /** 디딤돌, 툇마루, 작업장 바닥처럼 땅보다 높은 발 디딜 자리의 높이. 없으면 -Infinity. */
   const floorAt = (x, z) => { let y = -Infinity; for (const f of floors) { const dx = x - f.x, dz = z - f.z; if (f.y <= y || Math.abs(dx) > f.reach || Math.abs(dz) > f.reach) continue; if (Math.abs(dx * f.c - dz * f.s) <= f.hx && Math.abs(dx * f.s + dz * f.c) <= f.hz) y = f.y; } return y; };
   for (const b of list) {
@@ -29,6 +29,7 @@ export function buildBuildings(world, scene, heightAt, list = BUILDINGS) {
     scene.drawables.add(kit.build(world, 'build', { label: b.id, instances: place, center: at(mid), radius }));
     chimneys.push(...out.chimneys.map(at)); if (out.doors[0]) { const d = turn(out.doors[0].out); doors[b.id] = { pos: at(out.doors[0].at), yaw: Math.atan2(d[0], d[2]) }; }
     for (const o of out.solids) colliders.push({ at: fromBuilding(b, ...o.at), half: o.half, yaw: b.yaw, height: o.height, seeThrough: o.seeThrough });
+    for (const q of kit.shields) shields.push({ center: at(q.center), half: q.half, axes: q.axes.map(turn) });
     for (const f of out.floors) { const p = fromBuilding(b, ...f.at); floors.push({ x: p[0], z: p[1], c, s, hx: f.half[0], hz: f.half[1], reach: Math.hypot(...f.half), y: base + f.y }); }
     if (doors[b.id]) { // 문턱 안쪽도 문턱과 같은 높이다. 비워 두면 드나드는 사람의 뒷발이 땅으로 꺼져 깊이 웅크린다
       const { pos: [x, , z], yaw } = doors[b.id], ds = Math.sin(yaw), dc = Math.cos(yaw), hx = 0.7, hz = INDOORS / 2; floors.push({ x: x - ds * (hz - 0.02), z: z - dc * (hz - 0.02), c: dc, s: ds, hx, hz, reach: Math.hypot(hx, hz), y: floorAt(x, z) });
@@ -38,5 +39,5 @@ export function buildBuildings(world, scene, heightAt, list = BUILDINGS) {
   }
   const pane = new MeshBuilder(); pane.quad([-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]); glass.upload(world.gpu, 'windows');
   scene.drawables.add(pane.build(world, 'window', { label: 'windows', instances: glass, center: [0, 0, 0], radius: 1e9, draw: { castShadow: false } }));
-  return { chimneys, doors, colliders, floorAt, windows: { list: panes, light: (i, v) => { glass.setGlow(i, v); panes[i].lit = v > 0; } } };
+  return { chimneys, doors, colliders, shields, floorAt, windows: { list: panes, light: (i, v) => { glass.setGlow(i, v); panes[i].lit = v > 0; } } };
 }

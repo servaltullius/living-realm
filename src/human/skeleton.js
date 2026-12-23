@@ -1,6 +1,7 @@
 // 사람의 뼈대. 쉬는 자세는 팔을 20도 벌리고 선 모습이며 모든 뼈의 쉬는 회전은 0이다.
 // 그래서 뼈의 회전은 언제나 "캐릭터 축에서 얼마나 돌았나"로 읽는다. 앞 +z, 왼쪽 +x, 단위는 미터.
 import { add, mul, sub, norm, cross, quat, quatMul, quatConj, quatRotate } from '../core/math.js';
+import { toHung } from './belt.js';
 
 /** 쉬는 자세에서 위팔이 몸 바깥으로 벌어진 각(라디안). */
 export const ARM_OUT = (20 * Math.PI) / 180;
@@ -70,6 +71,7 @@ for (const [k, m] of [['L', (p) => p], ['R', mirror]]) {
   bone(`foot${k}`, `shin${k}`, m([0.105, 0.085, -0.025]));
   bone(`toe${k}`, `foot${k}`, m([0.112, 0.022, 0.108]));
 }
+bone('sheath', 'hips', [0.205, 1.06, 0.05]); bone('pouch', 'hips', [-0.19, 1.03, 0.07]); // 허리에 찬 칼집과 주머니. 치마 위에 얹힌 만큼 belt.js가 골반에서 밀어낸다
 /** 회전 q에서 축 a를 도는 성분만 뽑는다. */
 const twistOf = (q, a) => { const t = q[0] * a[0] + q[1] * a[1] + q[2] * a[2], l = Math.hypot(t, q[3]) || 1; return [a[0] * t / l, a[1] * t / l, a[2] * t / l, q[3] / l]; };
 const TWIST = [['L', (p) => p], ['R', mirror]].map(([k, m]) => ({ arm: B[`arm${k}`], hand: B[`hand${k}`], roll: B[`roll${k}`], turn: B[`turn${k}`], upper: m(upperDir), lower: m(lowerDir) }));
@@ -134,6 +136,7 @@ export function skinWeights(p, part, attr) {
   const put = (b, v) => { if (v > 1e-4) w.set(b, (w.get(b) ?? 0) + v); };
   const L = p[0] >= 0, k = L ? 'L' : 'R';
   const s = [Math.abs(p[0]), p[1], p[2]];
+  if (part === 4 && s[1] < 1.10 && s[1] > 0.74) { const name = L ? 'sheath' : 'pouch', hung = ss(0.9, 0.3, toHung(name, p.map((v) => v * 100))); if (hung > 0) { put(B[name], hung); if (hung < 1) put(B.hips, 1 - hung); return [...w.entries()]; } }
   if (part === 0) headWeights(p, s, k, put, attr);
   else if (part === 1) handWeights(s, k, put);
   else if (part === 7) put(B.head, 1);
@@ -182,8 +185,8 @@ function torsoWeights(y, put, scale) {
 function upperWeights(p, s, k, put, part) {
   const q = sub(s, SHOULDER); const t = q[0] * upperDir[0] + q[1] * upperDir[1] + q[2] * upperDir[2]; const du = Math.hypot(q[0] - upperDir[0] * t, q[1] - upperDir[1] * t, q[2] - upperDir[2] * t);
   const near = Math.min(segDist(s, SHOULDER, ELBOW)[0], segDist(s, ELBOW, WRIST)[0]) - 0.052, torso = (Math.hypot(s[0] / 0.152, (p[2] + 0.010) / 0.112) - 1) * 0.12; // 팔과 몸통 가운데 어느 쪽 살갗에 가까운가
-  const top = ss(1.33, 1.42, s[1]); const vest = part === 4 && s[1] > 1.12; // 조끼의 옆구리는 팔을 벌려도 몸통에 남는다
-  let arm = ((vest ? 0 : (1 - top) * ss(-0.024, 0.024, torso - near)) + top * ss(-0.040, 0.078, q[0] - 0.004)) * ss(0.20, 0.13, du); if (part === 6 || s[0] < 0.11) arm = 0;
+  const top = ss(1.33, 1.42, s[1]); const worn = part === 4 && (s[1] > 1.03 || s[0] < 0.262); // 조끼의 옆구리와 허리에 찬 칼과 주머니는 팔을 움직여도 몸통에 남는다. 팔을 따르는 것은 손목의 팔토시뿐이다
+  let arm = ((worn ? 0 : (1 - top) * ss(-0.024, 0.024, torso - near)) + top * ss(-0.040, 0.078, q[0] - 0.004)) * ss(0.20, 0.13, du); if (part === 6 || s[0] < 0.11) arm = 0;
   const clav = (1 - arm) * ss(0.06, 0.15, s[0]) * ss(1.34, 1.43, s[1]) * 0.75; put(B[`clav${k}`], clav); torsoWeights(p[1], put, 1 - arm - clav);
   if (arm <= 0) return;
   const e = sub(s, ELBOW); const te = e[0] * upperDir[0] + e[1] * upperDir[1] + e[2] * upperDir[2]; const fore = ss(-0.045, 0.045, te); const roll = ss(0.95, 0.10, t / 0.295); put(B[`arm${k}`], arm * (1 - fore) * (1 - roll)); put(B[`roll${k}`], arm * (1 - fore) * roll);
