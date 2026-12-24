@@ -7,6 +7,8 @@ const LONGEST = 1 / 120; // 멀리서 성기게 계산해도 한 번에 이보�
 const MOST = 24; // 한 프레임에 나아가는 횟수의 끝. 느린 화면(1/20초)까지 촘촘함을 지킨다
 const GRAVITY = 9.8;
 const BEYOND = 0.16; // 손을 넘어간 천을 이만큼까지 붙잡아 되돌린다(m)
+const CALM = 2; // 망토 속의 마찰(1/초). 어깨가 가는 빠르기에서 벗어난 흔들림이 이만큼씩 잦아든다. 없으면 달리며 뒤로 치는 팔꿈치가 자락을 양옆으로 번갈아 튕긴다. 치마는 다리에 눌려 스스로 잦아들어 쓰지 않는다
+const ASTRIDE = 2.5, OVER = 0.010; // 이웃한 두 알갱이가 이 배보다 벌어져 다리를 끼고 있으면, 한 번 나아갈 때마다 이만큼(m) 다리 너머로 넘겨 준다. 앉은 허벅지에 팽팽하게 걸친 자락은 2.5배를 넘지 않는다
 
 /** 천을 미는 몸. 끝점 둘과 반지름 둘을 가진 캡슐들이며, 지난 프레임의 자리도 함께 둔다. */
 export class Body {
@@ -64,6 +66,7 @@ export class Cloth {
   constructor({ cols, rows, width, length, wrap = false, stiff = 1, weight = 0.55, margin = 0.008, folds = false, facing = false, spread = null }) {
     Object.assign(this, { cols, rows, wrap, length, margin, width }); const n = (this.count = cols * rows);
     this.x = new Float32Array(n * 3); this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.pins = new Float32Array(cols * 3); this.pinsBefore = new Float32Array(cols * 3); this.drag = 1 / weight; this.ready = false; this.coarse = 1; // coarse: 멀리 있을 때 계산을 몇 배 성기게 하나
+    this.touched = new Int32Array(n); this.touch = new Float32Array(n * 6); this.beat = 0; // touch: 이번 걸음에 알갱이를 민 몸의 방향과, 그 몸을 따라 끌려간 만큼
     const h = length / (rows - 1), gaps = wrap ? cols : cols - 1; const w = (j) => width(j / (rows - 1)) / gaps; const A = [], B = [], R = [], C = []; const at = (i, j) => (wrap ? (i + cols) % cols : i) + j * cols;
     const link = (a, b, r, c) => { A.push(a); B.push(b); R.push(r); C.push(c / (STEP * STEP)); }; const inside = (i) => wrap || (i >= 0 && i < cols);
     // 같은 줄끼리 모아 두면 앞에서부터 차례로 풀 때 빨리 수렴한다
@@ -103,9 +106,27 @@ export class Cloth {
     return m;
   }
 
+  /**
+   * 다리 하나를 양옆에서 끼고 벌어진 이웃 알갱이 짝을 찾는다. 계단에서 무릎을 높이 들 때 치마가 이렇게 갈라지면, 서로 당기는 힘이 다리에 막혀 스스로 풀리지 못한다.
+   * 짝마다 [알갱이, 알갱이, 다리를 넘어갈 방향]을 돌려준다.
+   */
+  findAstride(body) {
+    const { x, a, b, rest, cols, rows, pins } = this, d = body.now, found = [], first = (rows - 1) * cols; let cx = 0, cz = 0; for (let i = 0; i < cols * 3; i += 3) { cx += pins[i] / cols; cz += pins[i + 2] / cols; }
+    for (let k = first; k < first * 2; k++) { // 옆으로 이은 실
+      const i = a[k], j = b[k], lx = x[j] - x[i], ly = x[j + 1] - x[i + 1], lz = x[j + 2] - x[i + 2]; if (lx * lx + ly * ly + lz * lz < (ASTRIDE * rest[k]) ** 2) continue;
+      const mx = x[i] + lx / 2, my = x[i + 1] + ly / 2, mz = x[i + 2] + lz / 2; for (let o = 0; o < body.solid * 8; o += 8) {
+        const bx = d[o + 4] - d[o], by = d[o + 5] - d[o + 1], bz = d[o + 6] - d[o + 2], n = Math.hypot(bx, by, bz) || 1, s = clamp(((mx - d[o]) * bx + (my - d[o + 1]) * by + (mz - d[o + 2]) * bz) / (n * n), 0, 1); if (Math.hypot(mx - d[o] - bx * s, my - d[o + 1] - by * s, mz - d[o + 2] - bz * s) > d[o + 3] + (d[o + 7] - d[o + 3]) * s) continue;
+        // 곧게 선 다리의 바깥쪽을 다리가 돌아간 만큼 돌린다. 허벅지를 들면 앞자락은 위로, 뒷자락은 아래로 넘어간다
+        const c = i % (cols * 3), px = pins[c] - cx, pz = pins[c + 2] - cz, turn = (px * bx + pz * bz) / (n - by + 1e-9), ox = px - turn * bx / n, oy = turn * (1 - by / n), oz = pz - turn * bz / n;
+        const nx = by * lz - bz * ly, ny = bz * lx - bx * lz, nz = bx * ly - by * lx, l = (nx * ox + ny * oy + nz * oz < 0 ? -1 : 1) * (Math.hypot(nx, ny, nz) || 1); found.push([i, j, nx / l * OVER, ny / l * OVER, nz / l * OVER]); break;
+      }
+    }
+    return found;
+  }
+
   /** dt만큼 움직인다. wind(x, y, z, out)는 그 자리의 바람(m/s), floor(x, z)는 땅 높이, shell은 안에 입은 치마의 겉면이다. */
   step(dt, body, wind, floor, shell = null) {
-    const { x, p, v, a, b, rest, soft, links, cols, count, near } = this; const steps = clamp(Math.ceil(dt / Math.min(STEP * this.coarse, LONGEST) - 0.01), 1, MOST), h = dt / steps, ih = 1 / h, scale = (STEP * STEP) / (h * h); const n3 = count * 3, free = cols * 3; const now = body.now, was = body.before;
+    const { x, p, v, a, b, rest, soft, links, cols, count, near, touched, touch } = this; const steps = clamp(Math.ceil(dt / Math.min(STEP * this.coarse, LONGEST) - 0.01), 1, MOST), h = dt / steps, ih = 1 / h, scale = (STEP * STEP) / (h * h); const n3 = count * 3, free = cols * 3; const now = body.now, was = body.before;
     // 이번 프레임에 닿을 만한 알갱이와 캡슐만 고른다. 알갱이는 아직 지난 자리에 있으므로 몸이 지나온 자리까지 살핀다
     let pairs = 0; const M = this.margin, hands = body.solid * 8, toward = body.solid < body.count ? body.inward() : null; for (let c = 0; c < body.count; c++) {
       const o = c * 8; const mx = Math.min(now[o], now[o + 4], was[o], was[o + 4]), Mx = Math.max(now[o], now[o + 4], was[o], was[o + 4]), my = Math.min(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), My = Math.max(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), mz = Math.min(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), Mz = Math.max(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), r = Math.max(now[o + 3], now[o + 7]) + M + (c < body.solid ? 0.07 : BEYOND);
@@ -117,23 +138,30 @@ export class Cloth {
       let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const len = Math.hypot(nx, ny, nz) || 1; nx /= len; ny /= len; nz /= len; if (this.folds) { this.normal[o] = nx; this.normal[o + 1] = ny; this.normal[o + 2] = nz; } wind(x[o], x[o + 1], x[o + 2], g); const rx = g[0] - v[o], ry = g[1] - v[o + 1], rz = g[2] - v[o + 2]; const s = (rx * nx + ry * ny + rz * nz) * 1.15 * this.drag, t = 0.10 * this.drag; f[o] = nx * s + rx * t; f[o + 1] = ny * s + ry * t; f[o + 2] = nz * s + rz * t;
     }
     const e = free - 3, ux = this.pins[e] - this.pins[0], uz = this.pins[e + 2] - this.pins[2], ul = Math.hypot(ux, uz) || 1, sx = ux / ul, sz = uz / ul; // 꿰인 줄이 뻗은 옆 방향
+    const astride = this.wrap ? this.findAstride(body) : [];
     const folds = this.folds ? this.findFolds() : 0, fa = this.foldPair, fn = this.foldNormal; const keep = Math.exp(-0.9 * h), grip = 0.30;
+    const calm = this.wrap ? 0 : 1 - Math.exp(-CALM * h), go = [0, 0, 0]; if (calm) for (let i = 0; i < free; i++) go[i % 3] += (this.pins[i] - this.pinsBefore[i]) / (cols * dt); // 꿰인 줄이 가는 빠르기
     for (let q = 1; q <= steps; q++) {
       const t = q / steps, u = 1 - t; for (let i = 0; i < free; i++) { p[i] = x[i]; x[i] = this.pinsBefore[i] * u + this.pins[i] * t; }
+      if (calm) for (let i = free; i < n3; i++) v[i] += (go[i % 3] - v[i]) * calm;
       for (let i = free; i < n3; i += 3) { v[i] = (v[i] + f[i] * h) * keep; v[i + 1] = (v[i + 1] + (f[i + 1] - GRAVITY) * h) * keep; v[i + 2] = (v[i + 2] + f[i + 2] * h) * keep; p[i] = x[i]; p[i + 1] = x[i + 1]; p[i + 2] = x[i + 2]; x[i] += v[i] * h; x[i + 1] += v[i + 1] * h; x[i + 2] += v[i + 2] * h; }
       for (let k = 0; k < links; k++) {
         const i = a[k], j = b[k]; const dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2]; const l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9; const wi = i < free ? 0 : 1, c = (l - rest[k]) / (l * (wi + 1 + soft[k] * scale)); x[i] += dx * c * wi; x[i + 1] += dy * c * wi; x[i + 2] += dz * c * wi; x[j] -= dx * c; x[j + 1] -= dy * c; x[j + 2] -= dz * c;
       }
       for (const [i, j, least] of this.struts) { const dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9; if (l >= least) continue; const c = (l - least) / l * 0.10; x[i] += dx * c; x[i + 1] += dy * c; x[i + 2] += dz * c; x[j] -= dx * c; x[j + 1] -= dy * c; x[j + 2] -= dz * c; }
       for (const [i, j, least] of this.spreads) { const s = (x[j] - x[i]) * sx + (x[j + 2] - x[i + 2]) * sz; if (s >= least) continue; const c = (least - s) * 0.03; x[i] -= sx * c; x[i + 2] -= sz * c; x[j] += sx * c; x[j + 2] += sz * c; }
-      for (let k = 0; k < pairs; k += 2) {
+      for (const [i, j, nx, ny, nz] of astride) for (const o of [i, j]) { x[o] += nx; x[o + 1] += ny; x[o + 2] += nz; }
+      this.beat = (this.beat + 1) | 0; for (let k = 0; k < pairs; k += 2) {
         const i = near[k], o = near[k + 1]; const ax = was[o] * u + now[o] * t, ay = was[o + 1] * u + now[o + 1] * t, az = was[o + 2] * u + now[o + 2] * t; const bx = was[o + 4] * u + now[o + 4] * t - ax, by = was[o + 5] * u + now[o + 5] * t - ay, bz = was[o + 6] * u + now[o + 6] * t - az; const qx = x[i] - ax, qy = x[i + 1] - ay, qz = x[i + 2] - az;
         let s = (qx * bx + qy * by + qz * bz) / (bx * bx + by * by + bz * bz + 1e-9); s = s < 0 ? 0 : s > 1 ? 1 : s; const r = now[o + 3] + (now[o + 7] - now[o + 3]) * s + M; const nx = qx - bx * s, ny = qy - by * s, nz = qz - bz * s, d2 = nx * nx + ny * ny + nz * nz; if (o >= hands) { // 손은 옷자락 밖에 있다. 손 밖으로 넘어간 천도 안쪽으로 되돌린다
           const tx = toward[o], ty = toward[o + 1], tz = toward[o + 2], side = nx * tx + ny * ty + nz * tz, off = d2 - side * side; if (off >= r * r || side < -BEYOND) continue; const push = Math.min(Math.sqrt(r * r - off) - side, 0.02); if (push > 0) { x[i] += tx * push; x[i + 1] += ty * push; x[i + 2] += tz * push; } continue;
         }
-        if (d2 >= r * r) continue; const d = Math.sqrt(d2) + 1e-9, k1 = (r - d) / d; x[i] += nx * k1; x[i + 1] += ny * k1; x[i + 2] += nz * k1;
+        if (d2 >= r * r) continue; const d = Math.sqrt(d2) + 1e-9, k1 = (r - d) / d, g = i / 3, h6 = g * 6;
+        // 엇갈려 지나는 두 다리 사이에 낀 천은 둘의 한가운데 두고 어느 쪽도 따라가지 않는다. 저마다 끌고 가게 두면 단이 길게 늘어난다
+        if (touched[g] === this.beat && (touch[h6] * nx + touch[h6 + 1] * ny + touch[h6 + 2] * nz) < -0.3 * d) { x[i] += nx * k1 * 0.5 + touch[h6 + 3]; x[i + 1] += ny * k1 * 0.5 + touch[h6 + 4]; x[i + 2] += nz * k1 * 0.5 + touch[h6 + 5]; touch[h6 + 3] = touch[h6 + 4] = touch[h6 + 5] = 0; continue; }
+        x[i] += nx * k1; x[i + 1] += ny * k1; x[i + 2] += nz * k1;
         // 닿은 자리에서는 몸을 따라간다
-        const m = 1 / steps, w = 1 - s; const cx = ((now[o] - was[o]) * w + (now[o + 4] - was[o + 4]) * s) * m, cy = ((now[o + 1] - was[o + 1]) * w + (now[o + 5] - was[o + 5]) * s) * m, cz = ((now[o + 2] - was[o + 2]) * w + (now[o + 6] - was[o + 6]) * s) * m; const ex = x[i] - p[i] - cx, ey = x[i + 1] - p[i + 1] - cy, ez = x[i + 2] - p[i + 2] - cz, en = (ex * nx + ey * ny + ez * nz) / d2; x[i] -= (ex - nx * en) * grip; x[i + 1] -= (ey - ny * en) * grip; x[i + 2] -= (ez - nz * en) * grip;
+        const m = 1 / steps, w = 1 - s; const cx = ((now[o] - was[o]) * w + (now[o + 4] - was[o + 4]) * s) * m, cy = ((now[o + 1] - was[o + 1]) * w + (now[o + 5] - was[o + 5]) * s) * m, cz = ((now[o + 2] - was[o + 2]) * w + (now[o + 6] - was[o + 6]) * s) * m; const ex = x[i] - p[i] - cx, ey = x[i + 1] - p[i + 1] - cy, ez = x[i + 2] - p[i + 2] - cz, en = (ex * nx + ey * ny + ez * nz) / d2; const gx = (ex - nx * en) * grip, gy = (ey - ny * en) * grip, gz = (ez - nz * en) * grip; x[i] -= gx; x[i + 1] -= gy; x[i + 2] -= gz; touched[g] = this.beat; touch[h6] = nx / d; touch[h6 + 1] = ny / d; touch[h6 + 2] = nz / d; touch[h6 + 3] = gx; touch[h6 + 4] = gy; touch[h6 + 5] = gz;
       }
       if (shell) for (let i = free; i < n3; i += 3) shell.push(x, i, 0.014);
       for (let k = 0; k < folds; k++) { // 접혀 겹친 자락은 처음 있던 쪽에 머문다

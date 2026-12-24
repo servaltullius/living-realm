@@ -3,7 +3,8 @@ import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math.js';
 import { Random } from '../core/random.js';
 import { Act } from '../human/act.js';
 
-const WALK = 1.38, RUN = 4.3, RADIUS = 0.30;
+export const WALK = 1.38, RUN = 4.3; // 걷고 뛰는 가장 빠른 속도(m/s)
+const RADIUS = 0.30;
 const LET_GO = 3.5; // 손을 놓고 이만큼 지나면 스스로 걷는다(초)
 
 export class Player {

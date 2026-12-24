@@ -25,11 +25,22 @@ const WALK = {
   swing: curve([[0, -67], [0.10, -70], [0.22, -54], [0.36, -26], [0.50, -8], [0.62, 0], [0.74, 6], [0.86, 15], [1, 21]], -120, 10),
   stance: curve([[0, 21], [0.07, 10], [0.15, 1.2], [0.22, 0], [0.45, 0], [0.60, -3], [0.74, -14], [0.87, -37], [1, -67]], -150, -215),
 };
+// 달리기의 공중 곡선은 초속 4.2m로 달리는 사람의 허벅지와 무릎 각에서 발목이 지나는 길을 거꾸로 풀어 얻었다(docs/engine.md의 '달리기').
 const RUN = {
-  go: curve([[0, 0], [0.15, 0.108], [0.30, 0.250], [0.45, 0.422], [0.60, 0.606], [0.70, 0.725], [0.80, 0.832], [0.89, 0.915], [0.95, 0.963], [1, 1]], 0.70, 0.66),
-  up: curve([[0, 0], [0.10, 0.100], [0.25, 0.270], [0.40, 0.335], [0.50, 0.322], [0.60, 0.250], [0.70, 0.155], [0.80, 0.076], [0.90, 0.026], [1, 0]], 0.55, -0.22),
-  swing: curve([[0, -66], [0.10, -81], [0.25, -97], [0.40, -100], [0.50, -89], [0.60, -67], [0.70, -43], [0.80, -21], [0.90, -4], [1, 6]], -200, 60),
-  stance: curve([[0, 6], [0.12, 1], [0.22, 0], [0.42, -1], [0.58, -10], [0.78, -34], [1, -66]], -70, -150),
+  go: curve([[0, 0], [0.05, 0.025], [0.10, 0.060], [0.20, 0.145], [0.30, 0.250], [0.40, 0.365], [0.50, 0.477], [0.60, 0.590], [0.70, 0.725], [0.80, 0.857], [0.90, 0.960], [0.95, 0.981], [1, 1]], 0.41, 0.12),
+  up: curve([[0, 0], [0.10, 0.076], [0.20, 0.139], [0.30, 0.199], [0.40, 0.260], [0.50, 0.285], [0.60, 0.240], [0.70, 0.146], [0.80, 0.072], [0.90, 0.036], [0.95, 0.017], [1, 0]], 0.88, -0.52),
+  swing: curve([[0, -62], [0.10, -72], [0.20, -82], [0.30, -90], [0.40, -92], [0.50, -85], [0.60, -64], [0.70, -33], [0.80, -3], [0.90, 14], [0.95, 13], [1, 6]], -110, -180),
+  stance: curve([[0, 6], [0.12, 1], [0.22, 0], [0.42, -1], [0.58, -10], [0.78, -33], [1, -62]], -70, -150),
+};
+/** 달릴 때 곧게 선 골반 높이에 더하는 값(m). 음수면 낮다. 0은 한 발이 닿는 때, 1은 다른 발이 닿는 때다. 초속 4.2m에서 앞 절반은 디딘 다리가 눌렸다 펴지는 길이고 뒤 절반은 몸이 떠서 떨어지는 길이라, 두 곳의 빠르기가 이어진다. */
+const RIDE = curve([[0, -0.041], [0.10, -0.057], [0.20, -0.0675], [0.28, -0.0695], [0.40, -0.060], [0.50, -0.043], [0.58, -0.0245], [0.67, -0.0105], [0.76, -0.0055], [0.86, -0.012], [0.93, -0.024], [1, -0.041]], -0.27, -0.27);
+// 달리는 팔(도). 0은 팔이 가장 뒤에 있는 때(같은 쪽 발이 닿기 직전), 0.39는 가장 앞에 있는 때(그 발이 떨어진 조금 뒤)다. 앞으로는 빠르게, 뒤로는 천천히 간다.
+//   flex: 가슴에 견줘 앞뒤로 든 각  elbow: 팔꿈치를 더 굽히는 각(쉬는 자세의 팔이 이미 10도쯤 굽어 있다)  out: 옆으로 벌린 각에 더하는 몫  turn: 손이 몸 앞으로 모이게 위팔을 안으로 돌린 각. 뒤에서는 바깥으로 돌려 손이 허리에 찬 것을 비켜 간다
+const REAR = 0.03, PUMP = {
+  flex: curve([[0, -54], [0.10, -43], [0.20, -16], [0.30, 14], [0.39, 29], [0.50, 22], [0.62, 1], [0.75, -25], [0.88, -48], [1, -54]]),
+  elbow: curve([[0, 86], [0.12, 84], [0.25, 94], [0.39, 108], [0.52, 103], [0.68, 87], [0.84, 82], [1, 86]]),
+  out: curve([[0, 15], [0.20, 9], [0.39, 4], [0.60, 7], [0.80, 13], [1, 15]]),
+  turn: curve([[0, -8], [0.20, -1], [0.39, 12], [0.60, 4], [0.80, -7], [1, -8]]),
 };
 
 const THIGH0 = sub(REST[BONE.shinL], REST[BONE.thighL]), SHIN0 = sub(REST[BONE.footL], REST[BONE.shinL]);
@@ -39,7 +50,7 @@ const HIP_OFF = sub(REST[BONE.thighL], REST[BONE.hips]);          // 골반에�
 const ANKLE_H = REST[BONE.footL][1];
 const HEEL = [0, 0.012 - ANKLE_H, -0.052];                         // 발목에서 뒤꿈치 닿는 곳
 const BALL = sub(REST[BONE.toeL], REST[BONE.footL]);               // 발목에서 발가락 뿌리
-const TIP = [0.004, -ANKLE_H + 0.012, BALL[2] + 0.078];
+const TIP = [0.004, -ANKLE_H + 0.012, BALL[2] + 0.078], TOE = TIP[2] + 0.02; // TOE는 발목에서 신발 끝까지
 const TOE_BEND = 0.72;                                             // 발가락이 굽는 한계. 뒤꿈치를 더 들면 발끝으로 선다
 const mirrorQ = (q) => [q[0], -q[1], -q[2], q[3]];
 const mirrorV = (v) => [-v[0], v[1], v[2]];
@@ -126,7 +137,7 @@ export class Motion {
     const acc = [(c.vel[0] - this.lastVel[0]) / dt / k, (c.vel[1] - this.lastVel[1]) / dt / k]; this.lastVel = [...c.vel]; const accF = clamp(acc[0] * sy + acc[1] * cy, -8, 8), accS = clamp(acc[0] * cy - acc[1] * sy, -8, 8);
     const turn = wrapAngle(c.yaw - (this.lastYaw ?? c.yaw)) / dt; this.lastYaw = c.yaw; this.turn = lerp(this.turn ?? 0, clamp(turn, -6, 6), damp(0.08, dt));
     const run = (this.run = lerp(this.run, runWeight(v), damp(0.09, dt)));
-    const duty = lerp(lerp(0.66, 0.61, smoothstep(0.6, 1.6, v)), clamp(0.355 - 0.045 * (v - 2.8), 0.26, 0.38), run); const sit = c.sit ? 1 : 0;
+    const duty = lerp(lerp(0.66, 0.61, smoothstep(0.6, 1.6, v)), clamp(0.338 - 0.045 * (v - 2.8), 0.25, 0.38), run); const sit = c.sit ? 1 : 0;
 
     // ── 걸음 계획 ──
     const wasMoving = this.moving; this.moving = !sit && (this.moving ? v > 0.10 : v > 0.16);
@@ -150,30 +161,32 @@ export class Motion {
       }
       if (f.swing) {
         const w = f.swing; if (w.timed) [w.to, w.toYaw] = this.home(f, stand, c.yaw, ground);
-        else { // 발이 닿을 때의 몸 자리를 내다보고 그 앞을 짚는다
-          const T = ((1 - w.p0) * (1 - w.s)) / rate, half = lerp(0.070, 0.034, run) * style.width * lerp(1.5, 1, saturate(v / 0.8)); const yaw2 = c.yaw + this.turn * T; const c2 = Math.cos(yaw2), s2 = Math.sin(yaw2); const reach = (stride * duty * lerp(0.370, 0.345, run)) * k; const dir = v > 1e-3 ? [c.vel[0] / v / k, c.vel[1] / v / k] : [s2, c2]; const tr = this.turn * T; const d2 = [dir[0] * Math.cos(tr) + dir[1] * Math.sin(tr), -dir[0] * Math.sin(tr) + dir[1] * Math.cos(tr)];
-          const x = c.pos[0] + c.vel[0] * T + d2[0] * reach + c2 * f.side * half * k, z = c.pos[2] + c.vel[1] * T + d2[1] * reach - s2 * f.side * half * k; w.to = [x, ground(x, z), z]; w.toYaw = yaw2 + f.side * style.toeOut * DEG;
+        else { // 발이 닿을 때의 몸 자리를 내다보고 그 앞을 짚는다. 달리며 돌 때는 몸이 호를 그리므로 짚는 곳도 그 호 위로 옮긴다
+          const T = ((1 - w.p0) * (1 - w.s)) / rate, half = lerp(0.070, 0.034, run) * style.width * lerp(1.5, 1, saturate(v / 0.8)); const yaw2 = c.yaw + this.turn * T; const c2 = Math.cos(yaw2), s2 = Math.sin(yaw2); const reach = (stride * duty * lerp(0.370, 0.278, run)) * k; const dir = v > 1e-3 ? [c.vel[0] / v / k, c.vel[1] / v / k] : [s2, c2]; w.move = [c.vel[0] * T, 0, c.vel[1] * T]; w.spin = this.turn * T; w.half = half; const tr = w.spin + run * reach * this.turn / Math.max(v * k, 0.5) / 2; const d2 = [dir[0] * Math.cos(tr) + dir[1] * Math.sin(tr), -dir[0] * Math.sin(tr) + dir[1] * Math.cos(tr)];
+          const x = c.pos[0] + c.vel[0] * T + d2[0] * reach + c2 * f.side * half * k, z = c.pos[2] + c.vel[1] * T + d2[1] * reach - s2 * f.side * half * k; if (w.s < 0.9) { const past = this.clear(x, z, s2 * k, c2 * k, ground); w.past = lerp(w.past ?? past, past, damp(0.02, dt)); } // 짚기 직전에는 턱 앞과 턱 위 가운데 고른 것을 바꾸지 않는다
+          const tx = x + s2 * k * (w.past ?? 0), tz = z + c2 * k * (w.past ?? 0); w.to = [tx, ground(tx, tz), tz]; w.level = lerp(w.level ?? w.to[1], w.to[1], damp(0.03, dt)); w.toYaw = yaw2 + f.side * style.toeOut * DEG;
         }
       }
     });
 
     // ── 골반 ──
-    const ph = this.phase * TAU, R = c.yaw; const idle = 1 - g; const runBob = Math.cos(2 * (ph - 0.095 * TAU)), walkBob = Math.cos(2 * (ph - 0.028 * TAU));
-    let bob = lerp(-(0.5 + 0.5 * walkBob) * 0.054 * amp * amp * style.bob, -(0.5 + 0.5 * runBob) * 0.075, run) * g; const lowBase = lerp(0.016, lerp(0.007, 0.010, run), g) + style.stoop * 0.02;
+    const ph = this.phase * TAU, R = c.yaw; const idle = 1 - g; const walkBob = Math.cos(2 * (ph - 0.028 * TAU));
+    let bob = lerp(-(0.5 + 0.5 * walkBob) * 0.054 * amp * amp * style.bob, RIDE((this.phase * 2) % 1), run) * g; const lowBase = lerp(0.016, lerp(0.007, 0, run), g) + style.stoop * 0.02;
     this.weightT -= dt * idle; if (this.weightT < 0) { this.weightT = this.rng.range(5, 13); this.weightSide *= -1; } const shift = s.shift.step(this.weightSide * idle * (1 - sit), dt); const dr = this.drift; const n = {}; for (const q in dr) n[q] = dr[q].step(dt * lerp(1, 0.6, g));
     const swayX = lerp(0, Math.sin(ph + 0.10) * lerp(0.022, 0.010, run) * style.sway, g) + shift * 0.034 + n.x * 0.009 * idle, swayZ = Math.sin(2 * ph - 0.6) * lerp(-0.012, -0.014, run) * g + n.z * 0.010 * idle;
     const feetY = this.feet.map((f) => (f.swing ? lerp(f.swing.from[1], f.swing.to[1], ease(saturate(f.swing.s))) : f.plant[1])); const base = (Math.min(...feetY) * 0.65 + Math.max(...feetY) * 0.35 - c.pos[1]) / k; const by = this.hasBase ? s.height.step(base, dt) : ((s.height.x = base), base); this.hasBase = true;
-    const leanF = s.leanX.step(clamp(accF * 0.036, -0.17, 0.18), dt) + lerp(lerp(0.012, 0.085, g), 0.33, run) + style.stoop * 0.12, leanS = s.leanZ.step(clamp(-this.turn * v * 0.055 - accS * 0.01, -0.22, 0.22), dt);
-    const pelYaw = -Math.cos(ph) * lerp(5.5 * amp, 8, run) * DEG * g * style.sway + shift * 0.05 + n.yaw * 0.012 * idle, pelRoll = Math.sin(ph + 0.35) * lerp(4.2, 4.5, run) * DEG * g * style.sway * lerp(amp, 1, run) + shift * 0.075, pelPitch = leanF * lerp(0.45, 0.75, run) + Math.cos(2 * ph + 0.4) * 1.2 * DEG * g;
+    const leanF = s.leanX.step(clamp(accF * 0.036, -0.17, 0.18), dt) + lerp(lerp(0.012, 0.085, g), 0.19, run) + style.stoop * 0.12, leanS = s.leanZ.step(clamp(-this.turn * v * 0.055 - accS * 0.01, -0.22, 0.22), dt);
+    // 걸을 때는 내딛는 다리 쪽 골반이 앞으로 나가 보폭을 늘린다. 달릴 때는 거꾸로, 발이 닿을 때 그쪽 골반이 이미 뒤로 돌아가 있고 가슴과 거의 함께 돈다
+    const pelYaw = lerp(-Math.cos(ph) * 5.5 * amp, Math.cos(ph - 0.55) * 5.5, run) * DEG * g * style.sway + shift * 0.05 + n.yaw * 0.012 * idle, pelRoll = lerp(Math.sin(ph + 0.35) * 4.2 * amp, Math.sin(ph + 0.75) * 2.2 + Math.sin(3 * ph - 0.3) * 1.3, run) * DEG * g * style.sway + shift * 0.075, pelPitch = leanF * lerp(0.45, 0.75, run) + lerp(Math.cos(2 * ph + 0.4) * 1.2, Math.cos(2 * ph - 4.5) * 1.5, run) * DEG * g;
     const Qy = quatY(R); let pelvis = quatMul(Qy, quatMul(quatY(pelYaw), quatMul(quatZ(pelRoll + leanS * 0.7), quatX(pelPitch))));
-    const side = [Math.cos(R), 0, -Math.sin(R)], fwd = [Math.sin(R), 0, Math.cos(R)]; let hip = add(add(mul(side, swayX), mul(fwd, swayZ - 0.004 - style.stoop * 0.03)), [0, by + HIP_H - lowBase + bob - Math.abs(shift) * 0.010, 0]);
+    const side = [Math.cos(R), 0, -Math.sin(R)], fwd = [Math.sin(R), 0, Math.cos(R)]; let hip = add(add(mul(side, swayX), mul(fwd, swayZ - 0.004 - style.stoop * 0.03)), [0, by + HIP_H - lowBase + bob - Math.abs(shift) * 0.010 - HIP_H * (1 - Math.cos(leanS)) * run, 0]); // 달리며 돌 때는 몸이 기운 만큼 골반이 낮아진다. 그대로 두면 바깥쪽 다리가 모자라 막대처럼 펴진다
     const sitW = s.sit.step(sit, dt); if (c.sit) this.chair = c.sit.pos; if (sitW > 1e-3 && this.chair) { const q = mul(sub(this.chair, c.pos), 1 / k); // 일어설 때도 앉았던 자리에서 천천히 떠난다
       const bend = Math.sin(saturate(sitW) * Math.PI) * 0.45; hip = [lerp(hip[0], q[0], sitW), lerp(hip[1], q[1] + 0.105, sitW), lerp(hip[2], q[2], sitW)]; pelvis = quatMul(Qy, quatX(-0.10 * sitW + bend)); this.sitLean = bend; } else { this.sitLean = 0; this.chair = null; }
 
     // ── 다리 ──
     const targets = this.feet.map((f) => this.foot(f, c, k, duty, run, W, g, hip, pelvis, R));
     let need = 0; const soft = 0.006; let sum = 1; // 다리가 닿지 않으면 골반을 부드럽게 낮춘다
-    targets.forEach((t, i) => { const h = add(hip, quatRotate(pelvis, this.feet[i].side > 0 ? HIP_OFF : mirrorV(HIP_OFF))); const hor = Math.hypot(t.ankle[0] - h[0], t.ankle[2] - h[2]), lim = LEG * lerp(0.9965, 0.990, run); const top = Math.sqrt(Math.max(0.05, lim * lim - hor * hor)); const w = t.weight; const m = h[1] - t.ankle[1] - top; sum += Math.exp(clamp((m - (1 - w) * 0.2) / soft, -30, 30)); });
+    targets.forEach((t, i) => { const h = add(hip, quatRotate(pelvis, this.feet[i].side > 0 ? HIP_OFF : mirrorV(HIP_OFF))); const hor = Math.hypot(t.ankle[0] - h[0], t.ankle[2] - h[2]), lim = LEG * lerp(0.9965, 0.9985, run); const top = Math.sqrt(Math.max(0.05, lim * lim - hor * hor)); const w = t.weight; const m = h[1] - t.ankle[1] - top; sum += Math.exp(clamp((m - (1 - w) * 0.2) / soft, -30, 30)); });
     need = soft * Math.log(sum) * (1 - sitW); if (need < (this.drop ?? 0)) need = lerp(this.drop, need, damp(0.045, dt)); this.drop = need; hip[1] -= need;
     pose.rootPos = hip; const Q = {}; Q.hips = pelvis; 
     targets.forEach((t, i) => {
@@ -183,7 +196,7 @@ export class Motion {
 
     // ── 몸통과 머리 ──
     this.effort = lerp(this.effort, saturate((v - 1.2) / 2.6), damp(this.effort < v ? 5 : 9, dt)); this.breath += dt * TAU * lerp(0.24, 0.62, this.effort); const br = Math.sin(this.breath) + 0.25 * Math.sin(2 * this.breath + 0.6); const brA = lerp(0.9, 2.0, this.effort) * DEG;
-    const chestYaw = Math.cos(ph - 0.12) * lerp(6.5 * amp * style.loose, 10, run) * DEG * g + shift * -0.02 + n.yaw * 0.030 * idle, chestRoll = -Math.sin(ph + 0.2) * lerp(1.9 * style.loose ** 2, 1.9, run) * DEG * g + leanS - shift * 0.045 + n.roll * 0.030 * idle, chestPitch = leanF + style.stoop * 0.20 + n.pitch * 0.040 * idle + Math.cos(2 * ph - 0.8) * lerp(0.7 * style.loose ** 2, 1.6, run) * DEG * g + (this.sitLean ?? 0) * 1.3;
+    const chestYaw = lerp(Math.cos(ph - 0.12) * 6.5 * amp * style.loose, Math.cos(ph - 0.30) * 13, run) * DEG * g + shift * -0.02 + n.yaw * 0.030 * idle, chestRoll = -lerp(Math.sin(ph + 0.2) * 1.9 * style.loose ** 2, Math.sin(ph + 0.8) * 2.6, run) * DEG * g + leanS - shift * 0.045 + n.roll * 0.030 * idle, chestPitch = leanF + style.stoop * 0.20 + n.pitch * 0.040 * idle + lerp(Math.cos(2 * ph - 0.8) * 0.7 * style.loose ** 2, Math.cos(2 * ph - 1.9) * 2.2, run) * DEG * g + (this.sitLean ?? 0) * 1.3;
     const lookYaw = this.look(dt, c, k, R, hip, g, n); // 고개가 도는 만큼 가슴도 조금 따라 돈다
     const cYaw = s.chest.step(lookYaw * 0.16, dt); const chest = quatMul(Qy, quatMul(quatY(chestYaw + cYaw), quatMul(quatZ(chestRoll), quatX(chestPitch - br * brA * 0.35)))); Q.chest = chest; Q.spine = nlerp(pelvis, chest, 0.5);
     const headQ = quatMul(Qy, quatMul(quatY(s.hy.x), quatMul(quatZ(leanS * 0.3 + chestRoll * 0.3 * style.loose + Math.sin(ph - 0.5) * 0.9 * (style.loose - 1) * DEG * g + n.head * 0.012), quatX(s.hx.x + leanF * 0.10 + Math.cos(2 * ph - 1.5) * 1.6 * (style.loose - 1) * DEG * g)))); Q.head = headQ; Q.neck = nlerp(quatMul(chest, quatX(0.10)), headQ, 0.45);
@@ -192,9 +205,9 @@ export class Motion {
     // 팔은 어깨에 매달려 아래로 늘어진다. 윗몸이 팔 쪽으로 기울거나 팔을 뒤로 빼며 비틀리면 몸통에 묶인 팔은 골반 속으로 들어가므로 그만큼 바깥으로 되돌린다.
     const inHips = quatMul(quatConj(pelvis), chest), upIn = quatRotate(inHips, [0, 1, 0]), foreIn = quatRotate(inHips, [0, 0, 1]), tilt = Math.atan2(upIn[0], upIn[1]), wrung = Math.atan2(foreIn[0], foreIn[2]);
     this.arms = [1, -1].map((sd, i) => {
-      const p = ph + i * Math.PI, sw = style.swing * lerp(amp, 1, run); const a = -Math.cos(p - 0.10); const nn = i ? n.armR : n.armL;
-      const flex = lerp(1.5 + nn * 2.2, lerp(1 + 19 * a * sw, -6 + 33 * a * sw, run), g) * DEG, elbow = lerp(15 + nn * 3, lerp(17 + 13 * (0.5 + 0.5 * Math.sin(p - 1.9)) * sw + 5 * a, 90 + 15 * a, run), g) * DEG;
-      const out = lerp(style.armOut + 1.5, lerp(style.armOut, style.armOut + 6, run), g) * DEG + HANG.tilt * above(sd * tilt) + HANG.wrung * above(sd * wrung), twist = lerp(4, lerp(6, 4 - 2 * a, run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, 3 * DEG, run) * g);
+      const p = ph + i * Math.PI, sw = style.swing * lerp(amp, 1, run), a = -Math.cos(p - 0.10), u = (this.phase + i * 0.5 + REAR) % 1, pump = (k) => PUMP[k](u); const nn = i ? n.armR : n.armL;
+      const flex = lerp(1.5 + nn * 2.2, lerp(1 + 19 * a * sw, -10 + (pump('flex') + 10) * sw, run), g) * DEG, elbow = lerp(15 + nn * 3, lerp(17 + 13 * (0.5 + 0.5 * Math.sin(p - 1.9)) * sw + 5 * a, pump('elbow'), run), g) * DEG;
+      const out = lerp(style.armOut + 1.5, style.armOut + pump('out') * run, g) * DEG + HANG.tilt * above(sd * tilt) + HANG.wrung * above(sd * wrung), twist = lerp(4, lerp(6, pump('turn'), run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, -2.5 * DEG, run) * g);
       const drop = Math.sin(ph + 0.35) * sd * 2.4 * (style.loose - 1) * DEG * g * (1 - run); return { side: sd, flex, elbow, out, twist, lift: lift - drop, wrist: lerp(4, lerp(6 - 5 * a, 2, run), g) * DEG, curl: lerp(20 * style.curl, lerp(23 * style.curl, 52, run), g) * DEG, hand: null };
     });
     c.act?.(this, Q, c, dt);
@@ -207,6 +220,17 @@ export class Motion {
     this.face(dt, c); person.position = c.pos;
   }
 
+  /**
+   * 턱에서 짚는 자리를 앞뒤로 얼마나 옮길지(단위 길이). 가까운 쪽을 고른다.
+   * 오를 때 발끝이 턱에 걸리면 턱 위를 디디거나 턱 앞에서 멈추고, 내려올 때 뒤꿈치가 윗단에 묻히거나 앞꿈치가 단 밖으로 나가면 아랫단으로 더 나가거나 윗단으로 물러선다.
+   */
+  clear(x, z, dx, dz, ground) {
+    const y = ground(x, z), step = (q) => ground(x + dx * q, z + dz * q) - y, over = (h, q) => h > 0.03 + q * 0.4; let q = 0.02; while (q < TOE && !over(step(q), q)) q += 0.02; if (q < TOE || over(step(TOE), TOE)) return q < 0.08 ? q + 0.05 : q - TOE - 0.02;
+    for (let b = 0.02; b <= 0.08; b += 0.02) if (over(step(-b), b)) return 0.09 - b;
+    for (let b = 0.02; b < 0.17; b += 0.02) if (over(-step(b), b)) return b < 0.05 ? b + 0.08 : b - 0.18;
+    return 0;
+  }
+
   lift(f, timed, dur = 0.42) { f.swing = { s: 0, t: 0, vel: f.velW ?? [0, 0, 0], timed, dur, from: [...f.plant], yaw: f.yaw, pitch: f.pitch, ankle: [...f.ankleW], to: [...f.plant], toYaw: f.yaw }; }
   land(f, c) { const w = f.swing; f.plant = w.to; f.yaw = w.toYaw; f.swing = null; this.onStep?.({ side: f.side, pos: f.plant, speed: Math.hypot(...c.vel), run: this.run }); }
 
@@ -215,8 +239,8 @@ export class Motion {
   /** 발 하나의 발목 자리와 회전(단위 공간). */
   foot(f, c, k, duty, run, W, g, hip, pelvis, R) {
     const i = f.side > 0 ? 0 : 1, p = (this.phase + i * 0.5) % 1; const unit = (w) => mul(sub(w, c.pos), 1 / k); const rot = (q, x) => quatRotate(q, x); const m = f.side > 0 ? (x) => x : mirrorV; const mix2 = (name, x) => lerp(WALK[name](x), RUN[name](x), run);
-    // 땅의 기울기를 따라 발바닥을 눕힌다
-    const slope = (P) => { const e = 0.09, h = (x, z) => c.ground(x, z); return norm([h(P[0] - e, P[2]) - h(P[0] + e, P[2]), 2 * e, h(P[0], P[2] - e) - h(P[0], P[2] + e)]); };
+    // 땅의 기울기를 따라 발바닥을 눕힌다. 앞뒤 어느 한쪽만 꺾여 있으면 비탈이 아니라 턱이므로 평평한 쪽을 따른다
+    const slope = (P) => { const e = 0.09, fall = (x, z) => { const back = c.ground(P[0] - x, P[2] - z) - P[1], ahead = P[1] - c.ground(P[0] + x, P[2] + z); return Math.abs(back - ahead) < 0.04 ? back + ahead : 2 * (Math.abs(back) < Math.abs(ahead) ? back : ahead); }; return norm([fall(e, 0), 2 * e, fall(0, e)]); };
     const tilt = (nrm, yaw) => { const ax = cross([0, 1, 0], nrm), l = Math.hypot(...ax); return quatMul(l > 1e-4 ? quatAxis(mul(ax, 1 / l), Math.asin(clamp(l, -0.6, 0.6))) : quat(), quatY(yaw)); };
     /** 디딘 자리 P와 발바닥 각으로 발목 자리를 구한다. 들린 쪽의 반대편을 축으로 돈다. */
     const ankleAt = (P, B, pitch) => { const over = -pitch - TOE_BEND; if (over > 0) { const tip = add(add(P, rot(B, [0, ANKLE_H, 0])), rot(B, m(TIP))), ball = add(tip, rot(quatMul(B, quatX(over)), m(sub(BALL, TIP)))); return add(ball, rot(quatMul(B, quatX(-pitch)), mul(m(BALL), -1))); } const flat = add(P, rot(B, [0, ANKLE_H, 0])); const piv = m(pitch >= 0 ? HEEL : BALL); return add(add(flat, rot(B, piv)), rot(quatMul(B, quatX(-pitch)), mul(piv, -1))); };
@@ -228,9 +252,14 @@ export class Motion {
       if (l > cap + 1e-6) { let lo = 0, hi = 1.35 + Math.min(0, f.pitch); for (let q = 0; q < 11; q++) { const mid = (lo + hi) / 2; if (len(ankleAt(P, B, f.pitch - mid)) > cap) lo = mid; else hi = mid; } f.pitch -= hi; ankle = ankleAt(P, B, f.pitch); } f.over = f.pitch < -1.20; this.track(f, c, ankle, k);
       return { ankle, q: quatMul(B, quatX(-f.pitch)), toe: f.pitch < 0 ? Math.min(-f.pitch, TOE_BEND) * -1 : 0, yaw: f.yaw, weight: 1 };
     }
-    const w = f.swing, x = saturate(w.s), e = ease(x); const yaw = w.yaw + wrapAngle(w.toYaw - w.yaw) * smoothstep(0.1, 0.85, x);
-    const nl = slope(w.to), Bl = tilt(nl, w.toYaw); f.flat = 1 - clamp(-(nl[0] * Math.sin(R) + nl[2] * Math.cos(R)) / nl[1] * 2.6, -0.15, 0.7); const land = (w.timed ? 0 : toeUp(mix2('swing', 1)) * W) * DEG; const from = unit(w.ankle), to = ankleAt(unit(w.to), Bl, land); const go = w.timed ? lerp(x, e, 0.8) : mix2('go', x); const hop = Math.max(0, to[1] - from[1]) * Math.sin(Math.PI * x) * 0.5; // 오르막에서는 더 높이 든다
-    let ankle = [lerp(from[0], to[0], go), lerp(from[1], to[1], w.timed ? e : x) + (w.timed ? 0.045 * Math.sin(Math.PI * x) ** 1.5 : mix2('up', x) * lerp(0.45 + 0.55 * W, 1, run)) + hop, lerp(from[2], to[2], go)];
+    const w = f.swing, x = saturate(w.s), e = ease(x); w.at ??= [...c.pos]; w.R ??= R; const turned = wrapAngle(R - w.R), spin = w.spin ?? 0;
+    // 달릴 때 떨어진 발은 땅이 아니라 도는 몸에 매달려 간다. 땅에 매어 두면 돌 때 발이 다른 다리를 가로지른다
+    const free = w.yaw + wrapAngle(w.toYaw - w.yaw) * smoothstep(0.1, 0.85, x), held = w.yaw + turned + wrapAngle(w.toYaw - spin - w.yaw - turned) * smoothstep(0, 0.45, x), yaw = free + wrapAngle(held - free) * run;
+    const nl = slope(w.to), Bl = tilt(nl, w.toYaw); f.flat = 1 - clamp(-(nl[0] * Math.sin(R) + nl[2] * Math.cos(R)) / nl[1] * 2.6, -0.15, 0.7); const land = (w.timed ? 0 : toeUp(mix2('swing', 1)) * W) * DEG; const at = unit(w.at), move = mul(w.move ?? [0, 0, 0], 1 / k), from = add(rot(quatY(turned * run), sub(unit(w.ankle), at)), rot(quatY(turned * run / 2), at)), to = add(move, rot(quatY(-spin * run), sub(ankleAt(unit([w.to[0], w.level ?? w.to[1], w.to[2]]), Bl, land), move))); const go = w.timed ? lerp(x, e, 0.8) : mix2('go', x);
+    const climb = (n) => -(n[0] * (to[0] - from[0]) + n[2] * (to[2] - from[2])) / n[1], curb = w.timed ? 0 : Math.max(0, to[1] - from[1] - (climb(nl) + climb(f.slope)) / 2) * run; // 비탈로는 설명되지 않는 높이가 턱이다. 달리다 턱을 만나면 앞으로 보내기 전에 먼저 든다. 여러 단을 한꺼번에 넘을 때는 그만큼 천천히 든다
+    const hop = Math.max(0, to[1] - from[1] - curb) * Math.sin(Math.PI * x) * 0.5; // 오르막에서는 더 높이 든다. 턱으로 이미 든 높이를 또 더하면 발목이 고관절까지 올라가 무릎이 옆으로 벌어진다
+    let ankle = [lerp(from[0], to[0], go), lerp(from[1], to[1], w.timed ? e : x) + curb * (smoothstep(0, Math.max(0.10, curb * 0.9), x) - x) + Math.min(curb, 0.10) * Math.sin(Math.PI * Math.min(1, x * 2.5)) + (w.timed ? 0.045 * Math.sin(Math.PI * x) ** 1.5 : mix2('up', x) * lerp(0.45 + 0.55 * W, 1, run)) + hop, lerp(from[2], to[2], go)];
+    if (!w.timed) { const across = [Math.cos(R), 0, -Math.sin(R)], lane = f.side * (w.half + 0.03 + 0.07 * saturate(Math.abs(this.turn) / 3)) + ANKLE_H * (nl[0] * across[0] + nl[2] * across[2]), now = ankle[0] * across[0] + ankle[2] * across[2]; ankle = mad(ankle, across, (lane - now) * run * Math.sin(Math.PI * x) ** 1.3); } // 디딘 다리를 스치지 않게 바깥으로 비켜 간다. 돌 때는 디딘 다리가 기울어 더 비켜야 한다
     let pitch = (w.timed ? -20 * Math.sin(Math.PI * Math.min(1, x * 1.25)) : toeUp(mix2('swing', x)) * W) * DEG; const p0 = (w.timed ? 0 : mix2('swing', 0) * W) * DEG; pitch += (w.pitch - p0) * (1 - smoothstep(0, 0.6, x)); f.pitch = pitch;
     const B = nlerp(tilt(f.slope, yaw), tilt(nl, yaw), e); const q = quatMul(B, quatX(-pitch)); const toe = -Math.max(0, Math.min(-pitch, TOE_BEND)) * (1 - smoothstep(0, 0.4, x)) - 0.10 * Math.sin(x * Math.PI);
     // 발끝과 뒤꿈치가 땅에 스치지 않게 든다
@@ -239,7 +268,8 @@ export class Motion {
     const h = add(hip, rot(pelvis, m(HIP_OFF))), d = sub(ankle, h), l = Math.hypot(...d), most = LEG * 0.985, soft = LEG * 0.022; ankle = mad(h, d, lerp(softCap(l, most, soft) / l, 1, Math.max(smoothstep(0.80, 1, x), w.timed ? 1 - smoothstep(0, 0.35, x) : 0)));
     // 디디던 때의 속도에서 이어 받는다
     w.t += this.dt; if (!w.gap) { const v0 = mul(sub(mad(c.pos, ankle, k), w.ankle), 1 / this.dt); w.gap = mul(sub(w.vel, v0), 1 / k); } ankle = mad(ankle, w.gap, w.t * Math.exp(-w.t / 0.055) * (1 - smoothstep(0.6, 1, x)));
-    this.track(f, c, ankle, k); return { ankle, q, toe, yaw, weight: smoothstep(0.80, 1, x) };
+    if (!w.timed && run > 0) { const b = sub(ankle, h), n = Math.hypot(...b); ankle = mad(h, b, lerp(1, softCap(n, LEG * 0.992, LEG * 0.008) / n, run * (1 - smoothstep(0.3, 0.6, x)))); } // 이어 받은 속도가 뒤에 남은 다리를 끝까지 펴지 않게 한다
+    this.track(f, c, ankle, k); return { ankle, q, toe, yaw, weight: smoothstep(lerp(0.80, 0.60, run), lerp(1, 0.90, run), x) };
   }
 
   /** 시선. 눈이 먼저 가고 고개가 따라간다. 볼 곳이 없으면 가는 쪽을 보며 이따금 둘러본다. */

@@ -4,9 +4,10 @@ import { Cloth, Body, Shell } from '../sim/cloth.js';
 import { LAYER } from '../gpu/materials.js';
 import { BONE, REST } from './skeleton.js';
 import { riders } from './belt.js';
-import { add, mul, sub, norm, lerp } from '../core/math.js';
+import { add, mul, sub, norm, lerp, wrapAngle } from '../core/math.js';
 
-const WAKE = 0.62; // 몸이 지나가며 함께 끌고 가는 공기의 비율. 등 뒤의 천은 그만큼 바람을 덜 받는다
+const WAKE = 0.62; // 몸이 지나가며 함께 끌고 가는 공기의 비율. 등 뒤의 천은 그만큼 바람을 덜 받는다. 끌려온 공기는 그 자리에 불던 바람도 밀어낸다
+const WHIRL = 1; // 한 장에 이보다(라디안) 돌면 세워 놓은 것으로 보고 옷을 새로 늘어뜨린다. 가장 급히 돌 때도 초당 20장에서 0.3라디안을 넘지 않는다
 const SMOOTH = 5; // 알갱이 한 칸을 화면에서 몇 조각으로 나누나
 const J = (n) => REST[BONE[n]];
 const catmull = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
@@ -23,13 +24,13 @@ function waistline(shape, a, gap) {
   const at = (r) => { const z = -0.8 + r * Math.cos(a); return [r * Math.sin(a), 99.6 + 0.08 * z, z]; }; let lo = 0, hi = 45; for (let i = 0; i < 24; i++) { const r = (lo + hi) / 2; if (waistSDF(at(r), shape) < gap) lo = r; else hi = r; } return at(lo).map((v) => v / 100);
 }
 
-/** 옷을 입은 몸의 캡슐. [뼈, 끝점, 끝점, 반지름, 반지름] 쉬는 자세의 m. over는 치마 위에 걸치는 망토가 더 비켜야 하는 두께다. */
+/** 옷을 입은 몸의 캡슐. [뼈, 끝점, 끝점, 반지름, 반지름] 쉬는 자세의 m. over는 치마 위에 걸치는 망토가 더 비켜야 하는 두께다. 무릎부터 장화 목까지는 바지와 장화가 뒤로 불룩해 따로 굵게 둔다(human_body.wgsl의 trouserSDF와 bootSDF). */
 function capsules(shape, over, hands = true) {
-  const g = shape.feminine ?? 0, f = shape.weight ?? 0, L = []; const both = (bone, a, b, ra, rb) => { for (const s of [1, -1]) L.push([BONE[bone + (s > 0 ? 'L' : 'R')], [a[0] * s, a[1], a[2]], [b[0] * s, b[1], b[2]], ra, rb]); }; const mid = (bone, w, y, z, r) => L.push([BONE[bone], [-w, y, z], [w, y, z], r, r]); const front = (p) => [p[0], p[1], p[2] + 0.012];
+  const g = shape.feminine ?? 0, f = shape.weight ?? 0, L = []; const both = (bone, a, b, ra, rb) => { for (const s of [1, -1]) L.push([BONE[bone + (s > 0 ? 'L' : 'R')], [a[0] * s, a[1], a[2]], [b[0] * s, b[1], b[2]], ra, rb]); }; const mid = (bone, w, y, z, r) => L.push([BONE[bone], [-w, y, z], [w, y, z], r, r]); const front = (p) => [p[0], p[1], p[2] + 0.012]; const back = (p, d) => [p[0], p[1], p[2] - d], calf = along(J('footL'), J('shinL'), -0.205);
   if (over && (shape.knife ?? 1)) L.push([BONE.sheath, [0.232, 0.80, -0.075], [0.222, 1.085, 0.020], 0.036, 0.030]); // 허리의 칼
   if (over) { mid('chest', 0.052 - 0.012 * g, 1.305, -0.010, 0.140 - 0.012 * g); mid('chest', 0.070, 1.385, -0.026, 0.112); both('clav', [0.030, 1.466, -0.034], [0.172, 1.420, -0.018], 0.060, 0.068); both('arm', J('armL'), J('foreL'), 0.074, 0.076); both('arm', along(J('armL'), J('foreL'), -0.05), along(J('armL'), J('foreL'), 0.012), 0.066, 0.070); both('fore', J('foreL'), J('handL'), 0.076, 0.058); both('hand', J('handL'), along(J('foreL'), J('handL'), 0.17), 0.060, 0.052); }
   mid('spine', 0.040, 1.115, 0.002 + f * 0.02, 0.128 - 0.016 * g + f * 0.04 + over); mid('hips', 0.050 + 0.008 * g, 0.985, -0.008, (over ? 0.138 : 0.124) + f * 0.02 + over * 1.4); mid('hips', 0.066, 0.915, -0.040, 0.110 + over);
-  both('thigh', front(J('thighL')), front(J('shinL')), 0.112 + over, 0.088 + over); both('shin', J('shinL'), J('footL'), 0.080, 0.062); both('foot', J('footL'), J('toeL'), 0.058, 0.044); const solid = L.length;
+  both('thigh', front(J('thighL')), front(J('shinL')), 0.112 + over, 0.088 + over); both('shin', back(J('shinL'), 0.010), back(calf, 0.012), 0.093, 0.088); both('shin', calf, J('footL'), 0.076, 0.062); both('foot', J('footL'), J('toeL'), 0.058, 0.044); const solid = L.length;
   if (!over && hands) { both('fore', J('foreL'), J('handL'), 0.050, 0.036); both('hand', J('handL'), along(J('foreL'), J('handL'), 0.12), 0.040, 0.036); } // 치마가 스치는 손에 밀린다. 뒷짐 진 손은 자락을 물고 늘어지므로 뺀다
   return { caps: L, solid };
 }
@@ -66,12 +67,13 @@ export class Wear {
   at(bone, q) { const m = this.person.pose.matrices, o = bone * 12; return [m[o] * q[0] + m[o + 1] * q[1] + m[o + 2] * q[2] + m[o + 3], m[o + 4] * q[0] + m[o + 5] * q[1] + m[o + 6] * q[2] + m[o + 7], m[o + 8] * q[0] + m[o + 9] * q[1] + m[o + 10] * q[2] + m[o + 11]]; }
   update(dt, air) {
     this.hang(); const { person } = this, k = person.scale; const place = () => { for (const s of this.sheets) { s.body.turn(); s.caps.forEach(([b, p, q, ra, rb], i) => s.body.set(i, this.at(b, p), this.at(b, q), ra * k, rb * k)); s.cloth.turn(); s.pins.forEach((p, i) => s.cloth.setPin(i, this.at(p.bone, p.p))); } };
-    const here = person.position; let was = this.last ?? here; const far = Math.hypot(here[0] - was[0], here[2] - was[2]) > Math.max(0.3, dt * 9); this.last = [...here]; if (far) { this.drag = [0, 0, 0]; was = here; }
-    if (this.fresh || far) { // 처음이거나, 달려서는 갈 수 없는 거리를 한 번에 옮겼으면 새로 늘어뜨리고 가라앉힌다
-      place(); place(); const m = person.pose.matrices, o = BONE.hips * 12; for (const s of this.sheets) s.cloth.drape((i) => { const d = s.out(i); return [m[o] * d[0] + m[o + 2] * d[2], 0, m[o + 8] * d[0] + m[o + 10] * d[2]]; }, s.ledge * k, s.wrap ? s.body : null); this.fresh = false; const still = { wind: (x, y, z, w) => { w[0] = w[1] = w[2] = 0; }, floor: air?.floor ?? (() => here[1]) }; for (let i = 0; i < 45; i++) this.step(1 / 60, still); for (const s of this.sheets) this.send(s, true); this.hang(1);
+    const here = person.position, m = person.pose.matrices, o = BONE.hips * 12, facing = Math.atan2(m[o + 2], m[o + 10]); let was = this.last ?? here; const far = Math.hypot(here[0] - was[0], here[2] - was[2]) > Math.max(0.3, dt * 9) || Math.abs(wrapAngle(facing - (this.facing ?? facing))) > WHIRL; this.last = [...here]; this.facing = facing; if (far) { this.drag = [0, 0, 0]; was = here; }
+    if (this.fresh || far) { // 처음이거나, 달려서는 갈 수 없는 거리를 한 번에 옮겼거나 몸이 한 장 만에 돌아섰으면 새로 늘어뜨리고 가라앉힌다
+      place(); place(); for (const s of this.sheets) s.cloth.drape((i) => { const d = s.out(i); return [m[o] * d[0] + m[o + 2] * d[2], 0, m[o + 8] * d[0] + m[o + 10] * d[2]]; }, s.ledge * k, s.wrap ? s.body : null); this.fresh = false; const still = { wind: (x, y, z, w) => { w[0] = w[1] = w[2] = 0; }, floor: air?.floor ?? (() => here[1]) }; for (let i = 0; i < 45; i++) this.step(1 / 60, still); for (const s of this.sheets) this.send(s, true); this.hang(1);
     }
     if (!(dt > 0) || !air) return; place();
-    const drag = this.drag, ease = Math.min(1, dt * 6); drag[0] += ((here[0] - was[0]) / dt * WAKE - drag[0]) * ease; drag[2] += ((here[2] - was[2]) / dt * WAKE - drag[2]) * ease; const wind = (x, y, z, w) => { air.wind(x, y, z, w); w[0] += drag[0]; w[2] += drag[2]; };
+    const drag = this.drag, ease = Math.min(1, dt * 6); drag[0] += ((here[0] - was[0]) / dt * WAKE - drag[0]) * ease; drag[2] += ((here[2] - was[2]) / dt * WAKE - drag[2]) * ease; const open = 1 / (1 + Math.hypot(drag[0], drag[2])); // 끌려온 공기가 빠를수록 옆바람이 등 뒤에 덜 닿는다. 그대로 두면 달리는 내내 망토가 한쪽으로 쏠려 굳어 보인다
+    const wind = (x, y, z, w) => { air.wind(x, y, z, w); w[0] = w[0] * open + drag[0]; w[1] *= open; w[2] = w[2] * open + drag[2]; };
     this.step(dt, { wind, floor: air.floor }); for (const s of this.sheets) this.send(s); this.hang(dt);
   }
   /** 허리에 찬 것을 치마 위에 얹는다. dt가 없으면 지난번 자리를 그대로 쓴다. */

@@ -16,6 +16,7 @@ import { Random, noise2 } from '../src/core/random.js';
 import { Space } from '../src/game/space.js';
 import { Folk } from '../src/game/folk.js';
 import { Village } from '../src/sim/village.js';
+import { RUN } from '../src/game/player.js';
 
 const fake = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : fake), apply: () => fake, construct: () => fake, set: () => true });
 const flat = () => 0; let clock = 0;
@@ -35,6 +36,33 @@ test('달리다가 화면이 느려져도 주인공의 치마가 다리에 걸�
   for (const start of [1.5, 1.62, 1.74, 1.86]) for (const slow of [1 / 20, 1 / 22]) { const n = walk(HERO, { seconds: 7, pace: (t) => (t < 4 ? 4.3 : 0), frame: (t) => (t > start && t < start + 1 ? slow : 1 / 60) }); assert.ok(n < 3, `${start}초부터 1초 동안 ${Math.round(1 / slow)}장으로 느려진 뒤 실 ${n}개가 늘어났다`); }
 });
 
+/** 똑바로 달리는 주인공의 망토를 등 뒤에서 보고, 아랫단 두 모서리가 몸에 견줘 옆으로 움직이는 빠르기(m/s)를 장마다 모은다. */
+function flick(seconds, start) {
+  const person = new Person({ gpu: fake, renderer: fake }, HERO); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); const motion = new Motion(person, HERO.motion), pos = [0, 0, 0], dt = 1 / 60, out = []; motion.place(pos, 0, flat); const { x, rows, cols } = person.wear.sheets.find((s) => !s.wrap).cloth, ends = [(rows - 1) * cols * 3, (rows * cols - 1) * 3]; let v = 0, was = null; clock = start;
+  for (let n = 0; n < seconds * 60; n++) { clock += dt; v += (RUN - v) * Math.min(1, dt * 5); pos[2] += v * dt; motion.update(dt, { pos: [...pos], vel: [0, v], yaw: 0, ground: flat }); person.update(dt, air); const now = ends.map((k) => x[k]); if (was && n > 120) out.push(Math.max(...now.map((u, i) => Math.abs(u - was[i]))) / dt); was = now; }
+  return out;
+}
+
+test('달리며 뒤로 치는 팔꿈치가 망토 모서리를 옆으로 튕기지 않는다', () => {
+  const all = [0, 37.3, 74.6].flatMap((start) => flick(10, start)).sort((a, b) => a - b), fast = all[Math.floor(all.length * 0.9)]; assert.ok(fast < 1.35, `모서리가 옆으로 움직이는 빠르기의 상위 10%가 ${fast.toFixed(2)}m/s다`);
+});
+
+/** 옆바람 side(m/s)를 맞으며 달릴 때 망토 아랫단의 한가운데가 왼쪽으로 쏠린 평균(m). */
+function lean(side) {
+  const person = new Person({ gpu: fake, renderer: fake }, HERO); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); const motion = new Motion(person, HERO.motion), pos = [0, 0, 0], dt = 1 / 60, gale = { wind: (x, y, z, w) => { w[0] = side; w[1] = w[2] = 0; }, floor: flat }; motion.place(pos, 0, flat); const { x, rows, cols } = person.wear.sheets.find((s) => !s.wrap).cloth; let v = 0, sum = 0, count = 0;
+  for (let n = 0; n < 12 * 60; n++) { v += (RUN - v) * Math.min(1, dt * 5); pos[2] += v * dt; motion.update(dt, { pos: [...pos], vel: [0, v], yaw: 0, ground: flat }); person.update(dt, gale); if (n < 60) continue; let least = 9, most = -9; for (let k = (rows - 1) * cols * 3; k < rows * cols * 3; k += 3) { least = Math.min(least, x[k] - pos[0]); most = Math.max(most, x[k] - pos[0]); } sum += (least + most) / 2; count++; }
+  return sum / count;
+}
+
+test('옆바람이 세도 달리는 망토가 한쪽으로 쏠린 채 굳지 않는다', () => {
+  const push = (lean(1.3) - lean(-1.3)) / 2; assert.ok(push < 0.032, `옆바람이 아랫단을 평균 ${(push * 100).toFixed(1)}cm 밀었다`); // 칼집 때문에 바람이 없어도 조금 치우쳐 있어 양쪽 바람의 차이로 본다
+});
+
+test('한 장 만에 뒤돌아 세워도 망토가 앞으로 넘어와 걸리지 않는다', () => {
+  const person = new Person({ gpu: fake, renderer: fake }, HERO); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); const motion = new Motion(person, HERO.motion), dt = 1 / 60; motion.place([0, 0, 0], 0, flat); const { x, rows, cols } = person.wear.sheets.find((s) => !s.wrap).cloth, middle = ((rows - 1) * cols + (cols >> 1)) * 3 + 2;
+  for (const yaw of [0, Math.PI, 0]) { motion.place([0, 0, 0], yaw, flat); for (let n = 0; n < 60; n++) { clock += dt; motion.update(dt, { pos: [0, 0, 0], vel: [0, 0], yaw, ground: flat }); person.update(dt, air); const ahead = x[middle] * Math.cos(yaw); assert.ok(ahead < 0, `${n}번째 장에 망토 아랫단이 몸 앞으로 ${(ahead * 100).toFixed(0)}cm 나왔다`); } }
+});
+
 /** 실제 마을의 주민들을 카메라 뒤에 두고 저녁을 보내게 한다. 치마가 0.5초보다 오래 걸려 있던 시간(초)을 사람마다 센다. */
 async function evening(seconds, seed) {
   const world = { gpu: fake, renderer: fake, materials: { table: fake }, identity: fake }, scene = { drawables: new Set(), lights: [] }, town = buildBuildings(world, scene, heightAt), props = buildProps(world, scene, heightAt), trees = await buildTrees(world, scene, heightAt);
@@ -47,7 +75,8 @@ async function evening(seconds, seed) {
   return caught;
 }
 
-test('카메라 뒤에서 저녁을 보낸 주민의 치마도 다리에 걸리지 않는다', async () => { assert.deepEqual(await evening(120, 7), {}); });
+// 앞의 것은 여관 앞 단을 오르던 주인의 치마가 0.6초, 뒤의 것은 대장장이의 치마가 18초 동안 다리 양옆으로 갈라져 있던 저녁이다
+for (const [start, seed] of [[60, 7], [17, 13]]) test(`카메라 뒤에서 저녁을 보낸 주민의 치마도 다리에 걸리지 않는다(${seed})`, async () => { clock = start; assert.deepEqual(await evening(120, seed), {}); });
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ramp = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const GEAR = [['칼집', 'sheath', 'L', 1], ['주머니', 'pouch', 'R', -1]];
@@ -76,6 +105,27 @@ for (const seed of [1, 2, 6]) test(`방향을 틀고 뛰고 멈춰도 치마가 
   const s = stroll(45, seed), part = (n, all) => n / all, say = (n, all) => `${(100 * n / all).toFixed(1)}%`; assert.ok(s.rested > 60, `멈춰 선 장이 모자란다(${s.rested})`);
   assert.equal(s.messy, 0, `멈춰 선 지 1초가 넘었는데 ${s.rested}장 가운데 ${s.messy}장에서 치맛자락이 걸려 있다`); assert.ok(part(s.flipped, s.slow) < 0.01, `천천히 움직인 장의 ${say(s.flipped, s.slow)}에서 치맛단이 뒤집혀 있다`);
   for (const name of ['칼집', '주머니']) { assert.ok(part(s.through[name], s.frames) < 0.03, `${say(s.through[name], s.frames)}의 장에서 ${name}이(가) 치마를 뚫는다`); assert.ok(part(s.arm[name], s.frames) < 0.06, `${say(s.arm[name], s.frames)}의 장에서 팔이 ${name}와(과) 겹친다`); }
+});
+
+/** 바지와 장화를 입은 왼다리의 겉면까지 거리(cm). human_body.wgsl의 legSDF에 옷 두께를 더해 옮겼다. 그쪽 치수를 바꾸면 여기도 바꾼다. s는 쉬는 자세의 자리다. */
+const LEG = ['thighL', 'shinL', 'footL'].map((n) => REST[BONE[n]].map((v) => v * 100));
+function clothedLeg(s) {
+  const [H, K, A] = LEG, mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t)), smin = (a, b, k) => Math.min(a, b) - Math.max(k - Math.abs(a - b), 0) ** 2 / k / 4; const ell = (c, d, r) => { const q = s.map((v, i) => v - c[i] - d[i]), a = Math.hypot(...q.map((v, i) => v / r[i])); return a * (a - 1) / (Math.hypot(...q.map((v, i) => v / r[i] ** 2)) + 1e-9); };
+  const cone = (a, b, ra, rb) => { const d = b.map((v, i) => v - a[i]), t = clamp(d.reduce((n, v, i) => n + v * (s[i] - a[i]), 0) / d.reduce((n, v) => n + v * v, 0), 0, 1); return Math.hypot(...s.map((v, i) => v - a[i] - d[i] * t)) - lerp(ra, rb, t); };
+  let d = smin(cone([H[0] + 0.4, H[1] - 3, H[2]], K, 8.5, 5.7), ell(mix(H, K, 0.42), [0.3, 0, 1.6], [7.4, 16, 7]), 4); d = smin(smin(d, cone(K, A, 5.3, 3.7), 2.5), ell(mix(K, A, 0.3), [0.2, 0, -2], [5.3, 11, 5.2]), 3.5);
+  return d - (s[1] < 30 ? 1.7 : s[1] < 38 ? 2.3 : 0.75 + 1.25 * (1 - ramp(41, 53, s[1])) + 0.5); // 장화, 접은 장화 목, 불룩한 바짓단과 주름
+}
+
+for (const [name, v, turn] of [['걸을 때', 1.35, 0], ['달릴 때', 4.3, 0], ['완만히 돌며 달릴 때', 4.3, 0.4], ['급히 돌며 달릴 때', 4.3, 1.5]]) test(`${name} 바지와 장화가 치마를 뚫지 않고, 두 다리 사이에 낀 치맛단이 늘어나지 않는다`, () => {
+  const person = new Person({ gpu: fake, renderer: fake }, HERO), motion = new Motion(person, HERO.motion), pos = [0, 0, 0], dt = 1 / 60; person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); motion.place(pos, 0, flat); const skirt = person.wear.sheets[0].cloth, { x: X, cols, rows } = skirt; let yaw = 0, pace = 0, seen = 0, through = 0, deep = 0, pulled = 0;
+  for (let i = 0; i < 300; i++) {
+    pace += (v - pace) * dt * 5; yaw += turn * dt; pos[0] += Math.sin(yaw) * pace * dt; pos[2] += Math.cos(yaw) * pace * dt; clock = i * dt; motion.update(dt, { pos: [...pos], vel: [Math.sin(yaw) * pace, Math.cos(yaw) * pace], yaw, ground: flat }); person.update(dt, air); if (i < 60) continue; const M = person.pose.matrices; if (torn(skirt)) pulled++;
+    for (let k = cols; k < cols * rows; k++) for (const sign of [1, -1]) for (const bone of ['thigh', 'shin']) {
+      const o = BONE[bone + (sign > 0 ? 'L' : 'R')] * 12, d = [0, 1, 2].map((q) => X[k * 3 + q] - M[o + 3 + q * 4]), s = [0, 1, 2].map((q) => 100 * (M[o + q] * d[0] + M[o + 4 + q] * d[1] + M[o + 8 + q] * d[2]) / person.scale ** 2); s[0] *= sign; if ((s[1] >= LEG[1][1]) !== (bone === 'thigh') || s[1] > LEG[0][1] - 8 || s[1] < 14) continue; seen++; const into = -clothedLeg(s); if (into > 0.2) through++; deep = Math.max(deep, into);
+    }
+  }
+  assert.ok(seen > 1e5, `본 점이 모자란다(${seen})`); assert.ok(through / 240 < 0.1, `한 장에 천의 점 ${(through / 240).toFixed(2)}개가 다리 속에 있고 가장 깊은 것은 ${deep.toFixed(1)}cm다`); // 두 무릎이 스칠 때 사이에 낀 천은 한 장쯤 깊이 들어가므로 깊이로는 가르지 않는다
+  assert.equal(pulled, 0, `240장 가운데 ${pulled}장에서 치마의 실이 두 배 넘게 늘어났다`);
 });
 
 test('칼과 주머니는 저마다의 뼈를, 팔토시는 팔을 따라 움직인다', () => {
