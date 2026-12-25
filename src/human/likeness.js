@@ -22,13 +22,13 @@ export class Likeness {
   /** 구운 자료를 내려받는다. 인터넷으로 열면 수십 초가 걸릴 수 있어 tell(0..1)로 가장 큰 파일을 어디까지 받았는지 알린다. */
   static async fetch(url, tell) {
     const get = async (name) => { const res = await fetch(new URL(name, url)); if (!res.ok) throw new Error(`얼굴 자료를 읽지 못했습니다: ${name}`); return res; };
-    const large = async (name) => {
-      const res = await get(name), size = Number(res.headers.get('content-length')); if (!tell || !size || res.headers.has('content-encoding')) return res.arrayBuffer(); // 줄여서 보낸 파일은 끝 크기를 알 수 없다
-      const all = new Uint8Array(size); let n = 0; for (const reader = res.body.getReader(); ;) { const { done, value } = await reader.read(); if (done) break; all.set(value, n); n += value.length; tell(n / size); }
-      if (n !== size) throw new Error(`얼굴 자료를 받다가 끊겼습니다: ${name}`); return all.buffer;
+    const large = async (name, meta) => { // 서버가 줄여 보내면 머리말의 크기는 줄인 크기라, 끝 크기는 자료 목록에서 구한다
+      const { arrays } = await meta, size = Math.max(...Object.values(arrays).map(({ at, type, count }) => at + count * KIND[type].BYTES_PER_ELEMENT)), body = (await get(name)).body.getReader(), all = []; let n = 0;
+      for (;;) { const { done, value } = await body.read(); if (done) break; all.push(value); n += value.length; tell?.(Math.min(1, n / size)); }
+      if (n < size) throw new Error(`얼굴 자료를 받다가 끊겼습니다: ${name}`); const out = new Uint8Array(n); let o = 0; for (const part of all) { out.set(part, o); o += part.length; } return out.buffer;
     };
     const image = async (name) => createImageBitmap(await (await get(`${name}.webp`)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const [meta, blob, skin, detail, eye, teeth] = await Promise.all([get('face.json').then((r) => r.json()), large('face.bin'), ...['skin', 'detail', 'eye', 'teeth'].map(image)]);
+    const list = get('face.json').then((r) => r.json()), [meta, blob, skin, detail, eye, teeth] = await Promise.all([list, large('face.bin', list), ...['skin', 'detail', 'eye', 'teeth'].map(image)]);
     return { meta, blob, pictures: { skin, detail, eye, teeth } };
   }
   /** ahead는 미리 받기 시작한 fetch의 약속이다. */
