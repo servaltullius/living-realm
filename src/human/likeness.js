@@ -19,12 +19,20 @@ const cm = (p, i) => [(p[i] - HEAD_AT[0]) * 100, (p[i + 1] - HEAD_AT[1]) * 100, 
 /** 구운 자료. 그래픽 카드가 없는 곳에서도 읽을 수 있다. */
 export class Likeness {
   constructor(meta, blob) { this.meta = meta; this.names = meta.expressions; this.blob = blob; this.now = new Float32Array(this.names.length); this.old = new Float32Array(this.names.length); this.fresh = true; this.stale = true; for (const [name, v] of Object.entries(lidsFor(meta.gaze, 0))) this.now[this.names.indexOf(name)] = v; }
-  static async load(url) {
+  /** 구운 자료를 내려받는다. 인터넷으로 열면 수십 초가 걸릴 수 있어 tell(0..1)로 가장 큰 파일을 어디까지 받았는지 알린다. */
+  static async fetch(url, tell) {
     const get = async (name) => { const res = await fetch(new URL(name, url)); if (!res.ok) throw new Error(`얼굴 자료를 읽지 못했습니다: ${name}`); return res; };
+    const large = async (name) => {
+      const res = await get(name), size = Number(res.headers.get('content-length')); if (!tell || !size || res.headers.has('content-encoding')) return res.arrayBuffer(); // 줄여서 보낸 파일은 끝 크기를 알 수 없다
+      const all = new Uint8Array(size); let n = 0; for (const reader = res.body.getReader(); ;) { const { done, value } = await reader.read(); if (done) break; all.set(value, n); n += value.length; tell(n / size); }
+      if (n !== size) throw new Error(`얼굴 자료를 받다가 끊겼습니다: ${name}`); return all.buffer;
+    };
     const image = async (name) => createImageBitmap(await (await get(`${name}.webp`)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const [meta, blob, skin, detail, eye, teeth] = await Promise.all([get('face.json').then((r) => r.json()), get('face.bin').then((r) => r.arrayBuffer()), ...['skin', 'detail', 'eye', 'teeth'].map(image)]);
-    const l = new Likeness(meta, blob); l.pictures = { skin, detail, eye, teeth }; return l;
+    const [meta, blob, skin, detail, eye, teeth] = await Promise.all([get('face.json').then((r) => r.json()), large('face.bin'), ...['skin', 'detail', 'eye', 'teeth'].map(image)]);
+    return { meta, blob, pictures: { skin, detail, eye, teeth } };
   }
+  /** ahead는 미리 받기 시작한 fetch의 약속이다. */
+  static async load(url, ahead = Likeness.fetch(url)) { const { meta, blob, pictures } = await ahead, l = new Likeness(meta, blob); l.pictures = pictures; return l; }
   array(name) { const { at, type, count } = this.meta.arrays[name]; return new KIND[type](this.blob, at, count); }
 
   /** 살의 점 v가 표정 mix만큼 옮겨 가는 거리(m)를 out에 적는다. mood.wgsl의 shift와 같은 셈이다. */

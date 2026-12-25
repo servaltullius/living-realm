@@ -15,6 +15,7 @@ import { Particles } from '../world/particles.js';
 import { SIGHTS } from '../world/layout.js';
 import { Extractor } from '../human/extract.js';
 import { Person } from '../human/person.js';
+import { Likeness } from '../human/likeness.js';
 import { Motion } from '../human/motion.js';
 import { HERO } from '../human/looks.js';
 import { Village } from '../sim/village.js';
@@ -37,13 +38,14 @@ export class Game {
 
   async build(progress) {
     const { gpu, times } = this; let last = performance.now(); const step = async (part, word) => { const now = performance.now(); if (this.stage) times[this.stage] = Math.round(now - last); last = now; this.stage = word; progress(part, word); await new Promise((r) => setTimeout(r)); };
+    const ARRIVE = '여행자를 부르는 중', face = Likeness.fetch(new URL(`../../${HERO.likeness}/`, import.meta.url), (part) => { if (this.stage === ARRIVE && part < 1) progress(0.7 + 0.08 * part, `${ARRIVE} (${Math.round(part * 100)}%)`); }); // 가장 큰 자료라 마을을 짓는 동안 함께 받는다
     await step(0.03, '빛과 재질을 준비하는 중'); const materials = Materials.create(gpu); const rendering = materials.then((m) => Renderer.create(gpu, m)); const extracting = Extractor.create(gpu);
     const renderer = (this.renderer = await rendering), world = (this.world = { gpu, renderer, materials: await materials, identity: new Instances().add(mat4()).upload(gpu) });
     const scene = (this.scene = { drawables: new Set(), lights: [], time: 0, focus: { center: [0, 1, 0], radius: 1.35 }, ...makeSky(7.5, 24) }); const ground = (x, z) => Math.max(heightAt(x, z), this.town?.floorAt(x, z) ?? -Infinity), space = (this.space = new Space({ heightAt: ground, open: bounds }));
     await step(0.35, '땅과 호수를 만드는 중'); await buildTerrain(world, scene); await buildWater(world, scene);
     await step(0.45, '집을 짓는 중'); const town = (this.town = buildBuildings(world, scene, heightAt)); space.add(town.colliders).shield(town.shields);
     await step(0.52, '나무와 풀을 심는 중'); const props = (this.props = buildProps(world, scene, heightAt)); space.add(props.colliders).shield(props.shields); space.add((await buildTrees(world, scene, heightAt)).colliders); await buildGrass(world, scene, heightAt, town.floorAt); this.particles = await Particles.create(world, scene, { chimneys: town.chimneys, heightAt });
-    await step(0.7, '여행자를 부르는 중'); const extractor = await extracting; const hero = await Person.create(world, extractor, HERO); hero.drawables.forEach((d) => scene.drawables.add(d));
+    await step(0.7, ARRIVE); const extractor = await extracting; const hero = await Person.create(world, extractor, HERO, { face }); hero.drawables.forEach((d) => scene.drawables.add(d));
     const village = (this.village = new Village({ doors: town.doors, seats: props.seats, colliders: space.solids, seed: 7 })), guide = new Wanderer(5, space.solids);
     this.player = new Player({ person: hero, motion: new Motion(hero, { seed: 3, ...HERO.motion }), space, guide, sights: SIGHTS, at: START.at, yaw: START.yaw }); this.camera = new Camera(space); this.camera.cut(START.yaw);
     this.air = { wind: (x, y, z, o) => this.windAt(x, y, z, o), floor: ground };

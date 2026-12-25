@@ -40,9 +40,9 @@ export const wearColors = (o) => ({ mud: o.mud, slots: [
 
 export class Person {
   /** look: { shape, skin, hair, face, wear, grain, likeness }. likeness는 구워 둔 얼굴의 폴더로, 있으면 얼굴과 머리칼을 코드로 빚지 않고 거기서 읽는다. grain은 얼굴(face)과 손(hands)과 옷(cloth)의 그물을 주인공보다 몇 배 성기게 짜는가다. */
-  static async create(world, extractor, look, { only } = {}) {
+  static async create(world, extractor, look, { only, face } = {}) {
     const p = new Person(world, look);
-    if (look.likeness && (!only || only.includes('head'))) p.likeness = await Likeness.load(new URL(`../../${look.likeness}/`, import.meta.url));
+    if (look.likeness && (!only || only.includes('head'))) p.likeness = await Likeness.load(new URL(`../../${look.likeness}/`, import.meta.url), face); // face는 미리 받기 시작한 자료다
     await p.build(extractor, only);
     return p;
   }
