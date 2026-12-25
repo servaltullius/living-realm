@@ -1,7 +1,7 @@
 // 풀과 낙엽. 포기마다 자리를 적어 두지 않고, 땅의 성질을 적은 표(ground)와 난수로 꼭짓점 셰이더에서 바로 심는다.
-// 네모칸(tile) 여럿이 카메라 앞을 따라다니고, 심는 자리는 세계의 칸 번호로 정하므로 카메라가 움직여도 그대로다.
+// 심는 자리는 세계의 네모칸(tile) 번호로 정하므로 카메라가 움직여도 그대로다. 그릴 칸은 grass.js가 골라 instance_index에 번호를 담아 보낸다.
 //!include plant
-struct Patch { map: vec4f, tile: vec4f, band: vec4f, kind: vec4u }; // map: 표의 왼쪽 위 xz, 한 칸(m), 가로 칸 수. tile: 한 변(m), 한 줄에 놓인 수, 한 변의 포기 수, 한 자리에 겹치는 수. band: 가까운 끝, 먼 끝, 다 그리는 거리, 줄어드는 세기. kind: 무엇(0 풀, 1 낙엽, 2 지는 잎), 하나의 꼭짓점 수
+struct Patch { map: vec4f, tile: vec4f, band: vec4f, kind: vec4u }; // map: 표의 왼쪽 위 xz, 한 칸(m), 가로 칸 수. tile: 한 변(m), 번호에서 한 줄의 칸 수, 한 변의 포기 수, 한 자리에 겹치는 수. band: 가까운 끝, 먼 끝, 다 그리는 거리, 줄어드는 세기. kind: 무엇(0 풀, 1 낙엽, 2 지는 잎), 하나의 꼭짓점 수, 번호가 표보다 몇 칸 앞에서 시작하는지
 @group(1) @binding(0) var<storage, read> ground: array<vec2u>; // x: 높이 16비트, 잎의 종류 8비트. y: 빽빽함, 길이, 마른 정도, 낙엽
 @group(1) @binding(1) var<uniform> lot: Patch;
 struct V2F { @invariant @builtin(position) clip: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) c: vec3f, @location(3) k: vec4f, @location(4) uv: vec3f, @location(5) cur: vec4f, @location(6) prev: vec4f }; // k: 틈 어둠, 비치는 정도, 카메라 거리, 거칠기. uv.z: 잎마다 다른 수(풀은 -1)
@@ -15,8 +15,8 @@ fn blade(b: u32, corner: u32, tile: vec2f) -> V2F {
   var o: V2F; o.clip = NOWHERE; let side = u32(lot.tile.z); let tuft = b % (side * side); let layer = f32(b / (side * side)); let g = tile * lot.tile.z + vec2f(f32(tuft % side), f32(tuft / side)); let gap = lot.tile.x / lot.tile.z;
   let r = hash22(g + 3.0); let mid = lot.map.xy + (g + 0.5 + (r - 0.5) * 1.3) * gap; let dist = distance(frame.camPos.xyz, vec3f(mid.x, frame.camPos.y - 1.6, mid.y)); if (dist < lot.band.x || dist >= lot.band.y) { return o; }
   let h = hash33(vec3f(g + 0.5, layer)); let keep = min(1.0, pow(lot.band.z / dist, lot.band.w)); let q = unpack4x8unorm(cellAt(vec2i((mid + (h.xy - 0.5) * 0.5 - lot.map.xy) / lot.map.z)).y); let clump = vnoise2(mid * 1.45) * 0.62 + vnoise2(mid * 5.1 + 7.0) * 0.38;
-  // 성긴 곳은 포기마다 고루 줄지 않고 군데군데 맨땅이 드러난다.
-  if ((layer + h.z) / lot.tile.w > keep * saturate(q.x * (0.52 + 1.15 * clump)) * smoothstep(0.0, 0.22, clump - 0.60 + 0.85 * q.x)) { return o; }
+  // 성긴 곳은 포기마다 고루 줄지 않고 군데군데 맨땅이 드러난다. 난수가 0인 포기가 97㎡에 하나꼴로 있으므로 같을 때도 버려야 길과 물에 홀로 나지 않는다.
+  if ((layer + h.z) / lot.tile.w >= keep * saturate(q.x * (0.52 + 1.15 * clump)) * smoothstep(0.0, 0.22, clump - 0.60 + 0.85 * q.x)) { return o; }
   let k = hash33(vec3f(g.y, layer + 31.0, g.x)); let len = (1.0 - smoothstep(48.0, 62.0, dist)) * q.y * 1.6 * (0.34 + 0.84 * k.x * k.x) * (0.55 + 0.9 * clump); let angle = h.x * 6.2831853 + r.x * 9.0; let out = vec2f(cos(angle), sin(angle)); let root = vec3f(mid.x + out.x * 0.125 * h.y, 0.0, mid.y + out.y * 0.125 * h.y); let y0 = floorAt(root.xz) - 0.012;
   let tip = corner == lot.kind.y - 1u; let rows = f32(lot.kind.y / 2u); let t = select(f32(corner / 2u) / rows, 1.0, tip); let bend = (0.20 + 1.00 * k.y * k.y + 0.30 * q.z) * (1.0 + 0.6 * smoothstep(0.35, 0.9, q.y));
   let gust = gustAt(root.xz, frame.camPos.w); let ph = k.z * 6.28; let push = (0.20 + 0.16 * sin(frame.camPos.w * (2.6 + k.x) + ph)) * gust; let gust0 = gustAt(root.xz, frame.sunDir.w); let push0 = (0.20 + 0.16 * sin(frame.sunDir.w * (2.6 + k.x) + ph)) * gust0; let wind = frame.wind.xz;
@@ -31,7 +31,7 @@ fn leafKind(code: u32, h: f32) -> u32 { return select(code, u32(h * 40.0) % 4u, 
 fn fallen(b: u32, corner: u32, tile: vec2f) -> V2F {
   var o: V2F; o.clip = NOWHERE; let side = u32(lot.tile.z); let spot = b % (side * side); let layer = f32(b / (side * side)); let g = tile * lot.tile.z + vec2f(f32(spot % side), f32(spot / side)); let r = hash33(vec3f(g, layer + 7.0)); let mid = lot.map.xy + (g + r.xy * 1.6 - 0.3) * lot.tile.x / lot.tile.z;
   let dist = distance(frame.camPos.xyz, vec3f(mid.x, frame.camPos.y - 1.6, mid.y)); if (dist < lot.band.x || dist >= lot.band.y) { return o; } let keep = min(1.0, pow(lot.band.z / dist, lot.band.w)); let cell = cellAt(vec2i((mid + (r.zx - 0.5) * 0.5 - lot.map.xy) / lot.map.z)); let q = unpack4x8unorm(cell.y); let drift = vnoise2(mid * 0.9 + 3.0) * 0.6 + vnoise2(mid * 3.3) * 0.4;
-  if ((layer + r.z) / lot.tile.w > keep * saturate(q.w * (0.15 + 1.7 * drift))) { return o; }
+  if ((layer + r.z) / lot.tile.w >= keep * saturate(q.w * (0.15 + 1.7 * drift))) { return o; }
   let h = hash33(vec3f(g.y + 0.3, g.x, layer)); let kind = leafKind(cell.x >> 16u, h.y); let up0 = slopeAt(mid); let loose = mix(0.40, 1.0, smoothstep(0.10, 0.50, q.w)); let tilt = 0.08 + 0.85 * h.x * h.x * h.x * loose; let turn = h.z * 6.2831853; let lean = fract(h.z * 17.0) * 6.2831853; let up = normalize(up0 + vec3f(cos(lean), 0.0, sin(lean)) * tilt); let ax = normalize(cross(up, vec3f(sin(turn), 0.02, -cos(turn)))); let across = cross(ax, up);
   let s = LITTER_SIZE[kind] * (0.52 + 0.80 * h.y) * pow(keep, -0.42); let curl = 0.35 + 2.5 * h.x * h.x * loose;
   // 삭은 잎은 가장자리가 고르지 않게 뜯기고 가운데 줄이 휘며 한쪽이 말려 오른다. 홀로 떨어진 잎은 밟히고 젖어 땅에 붙는다.
@@ -47,7 +47,7 @@ fn dropping(b: u32, corner: u32) -> V2F {
   let shape = (ax * (e.y - 0.5) + across * e.x + up * e.z * 1.6) * LITTER_SIZE[kind] * 1.1; let p = vec3f(now.x, now.y + y0, now.z) + shape; let jump = was.w > now.w || distance(was.xz, now.xz) > 1.0; o.n = up; o.c = autumn(kind, 0.35 + 0.6 * k.z); o.k = vec4f(0.9, 0.9, dist, 0.5); o.uv = vec3f(e.xy, k.y); return send(o, p, select(vec3f(was.x, was.y + y0, was.z) + shape, p, jump));
 }
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V2F {
-  let b = vi / lot.kind.y; let corner = vi % lot.kind.y; let row = u32(lot.tile.y); let ahead = frame.camPos.xz + frame.camFwd.xz * lot.band.y * 0.55 - lot.map.xy; let tile = floor(ahead / lot.tile.x - lot.tile.y * 0.5 + 0.5) + vec2f(f32(ii % row), f32(ii / row)); if (lot.kind.x == 0u) { return blade(b, corner, tile); } if (lot.kind.x == 1u) { return fallen(b, corner, tile); } return dropping(b, corner);
+  let b = vi / lot.kind.y; let corner = vi % lot.kind.y; let row = u32(lot.tile.y); let tile = vec2f(f32(ii % row), f32(ii / row)) - f32(lot.kind.z); if (lot.kind.x == 0u) { return blade(b, corner, tile); } if (lot.kind.x == 1u) { return fallen(b, corner, tile); } return dropping(b, corner);
 }
 fn facing(i: V2F) -> vec3f { let n = normalize(i.n); return select(-n, n, i.uv.z < 0.0 || dot(n, frame.camPos.xyz - i.wp) > 0.0); }
 @fragment fn fsPre(i: V2F) -> Pre { return preOut(facing(i), i.cur, i.prev); }

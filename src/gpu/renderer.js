@@ -40,6 +40,7 @@ export class Drawable {
     this.visible = true;
     this.maxDistance = o.maxDistance ?? Infinity;
     this.minDistance = o.minDistance ?? 0;
+    this.aim = o.aim;                // aim(camera, planes)이 있으면 장마다 불러 그릴 범위(firstInstance, instances)를 고친다
     this.label = o.label ?? '';
   }
 }
@@ -413,6 +414,7 @@ export class Renderer {
     const planes = frustumPlanes(this.clean), [px, py, pz] = camera.position;
     const camDist = ({ center: c }) => Math.sqrt((c[0] - px) ** 2 + (c[1] - py) ** 2 + (c[2] - pz) ** 2);
     const inRange = [...scene.drawables].filter((d) => {
+      d.aim?.(camera, planes);
       if (!d.visible || !(d.instances > 0) || !(d.indexCount > 0)) return false;
       const q = camDist(d); return q - d.radius < d.maxDistance && q >= d.minDistance;
     });
