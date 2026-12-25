@@ -11,16 +11,18 @@ import { LEAF_TRIANGLES, repeat } from './plant/leafmesh.js';
 /** 카메라가 갈 수 있는 곳의 끝: 길에서 떨어진 거리와 남쪽 끝(m). 이보다 먼 나무에는 가까운 모양을 준비하지 않는다. */
 const REACH = 40, SOUTH = -118;
 const SMALL = 16, BIG = 48; // 묶는 칸의 크기(m)
-/** 잎의 거리별 그리기. grow는 거리 1m마다 잎이 커지는 정도, least는 처음부터 키우는 배율이다. 그림자에는 크고 성긴 잎만 넣는다. */
+/** 잎의 거리별 그리기. grow는 거리 1m마다 잎이 커지는 정도, least는 처음부터 키우는 배율이다.
+ * 그림자는 카메라 거리가 아니라 그림자 단계(cascade)로 나눈다. 해가 낮아 100m 밖의 나무도 발밑에 그림자를 던지므로, 가까운 땅을 맡은 단계에는 먼 나무도 제 크기의 잎으로 그리고 먼 땅을 맡은 단계에만 크고 성긴 잎을 쓴다. 단계 0~2의 to는 그 단계의 지도가 해 쪽으로 닿는 거리(renderer.js의 near)에 지도의 가운데까지를 더한 값이다. */
 const GROW = 0.0046;
 const LEAF_BANDS = [
-  { from: 0, to: 5, per: 'tree', points: 20, grow: GROW }, { from: 5, to: 14, per: 'tree', points: 7, grow: GROW },
-  { from: 14, to: 24, per: 'tree', points: 4, grow: GROW }, { from: 24, to: 38, per: 'tree', points: 4, grow: GROW },
+  { from: 0, to: 7, per: 'tree', points: 38, grow: GROW }, { from: 7, to: 14, per: 'tree', points: 11, grow: GROW },
+  { from: 14, to: 24, per: 'tree', points: 11, grow: GROW }, { from: 24, to: 38, per: 'tree', points: 11, grow: GROW },
   { from: 38, to: 62, per: 'tree', points: 4, grow: GROW }, { from: 62, to: 95, per: 'small', points: 4, grow: GROW }, { from: 95, to: 145, per: 'big', points: 4, grow: GROW }, { from: 145, to: 1e4, per: 'big', points: 4, grow: GROW },
-  { from: 0, to: 40, per: 'small', points: 4, grow: 0.008, least: 2.6, shadow: true }, { from: 40, to: 90, per: 'small', points: 4, grow: 0.008, least: 2.6, shadow: true }, { from: 90, to: 1e4, per: 'big', points: 4, grow: 0.008, least: 2.6, shadow: true },
+  { from: 0, to: 24, per: 'tree', points: 11, shadow: [0, 1] }, { from: 24, to: 180, per: 'tree', points: 4, shadow: [0, 1] }, { from: 0, to: 265, per: 'tree', points: 4, least: 1.25, shadow: [2, 2] },
+  { from: 0, to: 40, per: 'small', points: 4, grow: 0.008, least: 2.6, shadow: [3, 3] }, { from: 40, to: 90, per: 'small', points: 4, grow: 0.008, least: 2.6, shadow: [3, 3] }, { from: 90, to: 1e4, per: 'big', points: 4, grow: 0.008, least: 2.6, shadow: [3, 3] },
 ];
 const BARK_BANDS = [
-  { from: 0, to: 24, per: 'tree' }, { from: 24, to: 80, per: 'small', tubes: COARSE.tubes }, { from: 80, to: 1e4, per: 'big', tubes: 12 }, { from: 0, to: 70, per: 'small', tubes: 26, shadow: true }, { from: 70, to: 1e4, per: 'big', tubes: 8, shadow: true },
+  { from: 0, to: 24, per: 'tree' }, { from: 24, to: 80, per: 'small', tubes: COARSE.tubes }, { from: 80, to: 1e4, per: 'big', tubes: 12 }, { from: 0, to: 180, per: 'tree', shadow: [0, 1] }, { from: 0, to: 265, per: 'small', tubes: COARSE.tubes, shadow: [2, 2] }, { from: 0, to: 70, per: 'small', tubes: 26, shadow: [3, 3] }, { from: 70, to: 1e4, per: 'big', tubes: 8, shadow: [3, 3] },
 ];
 /** 기르는 모양: [종, 숲에서 자란 것인지, 몇 가지]. */
 const FORMS = [['oak', false, 2], ['oak', true, 2], ['maple', false, 3], ['maple', true, 2], ['birch', false, 2], ['birch', true, 2], ['pine', false, 2], ['pine', true, 1], ['spruce', false, 2], ['spruce', true, 2], ['hazel', false, 3]];
@@ -64,7 +66,7 @@ const remoteness = (x, z) => Math.max(0, nearestRoad(x, z).d - REACH, SOUTH - z)
 function raiseForms(world, rnd) {
   const wood = new Wood(), forms = []; for (const [name, grove, n] of FORMS) for (let i = 0; i < n; i++) forms.push(Object.assign(growTree(name, rnd.fork(forms.length * 7 + 3), wood, grove), { grove }));
   const total = forms.reduce((s, f) => s + f.leaves.count, 0), leaves = new Uint32Array(total * 4), table = new ArrayBuffer(forms.length * 96), tf = new Float32Array(table), tu = new Uint32Array(table); let at = 0;
-  forms.forEach((f, i) => { const L = f.leaves, o = i * 24; leaves.set(L.data, at * 4); f.reach = Math.hypot(L.crown[3] * 1.15, Math.max(f.height - L.crown[1], L.crown[1]) + 0.6); tf.set([...L.lo, f.sp.leaf.size, ...L.ext, 0, ...L.crown, L.ry, f.sp.layer, f.sp.moss, f.girth], o); tu.set([at, L.count, f.kind, 0, f.coarse, 0, 0, 0], o + 16); at += L.count; });
+  forms.forEach((f, i) => { const L = f.leaves, o = i * 24; leaves.set(L.data, at * 4); f.reach = Math.hypot(L.crown[3] * 1.15, Math.max(f.height - L.crown[1], L.crown[1]) + 0.6); tf.set([...L.lo, f.sp.leaf.size, ...L.ext, f.sp.leaf.grow ?? 1, ...L.crown, L.ry, f.sp.layer, f.sp.moss, f.girth], o); tu.set([at, L.count, f.kind, 0, f.coarse, 0, 0, 0], o + 16); at += L.count; });
   const { gpu } = world; return { forms, table: gpu.storage(new Uint8Array(table), '나무 모양'), leaves: gpu.storage(leaves, '나무 잎'), skins: gpu.storage(new Uint8Array(wood.f.buffer, 0, wood.count * 32), '나무 껍질'), index: gpu.index(wood.idx.subarray(0, wood.n), '나무 껍질') };
 }
 /** 잎과 성긴 껍질이 함께 쓰는 삼각형 번호. */
@@ -90,13 +92,13 @@ export async function buildTrees(world, scene, heightAt) {
   const bound = ([i, n]) => { if (n === 1) return { center: spots[i].mid, radius: spots[i].reach, crown: spots[i].crown }; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let k = i; k < i + n; k++) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], spots[k].mid[a] - spots[k].reach); hi[a] = Math.max(hi[a], spots[k].mid[a] + spots[k].reach); } const center = lo.map((v, a) => (v + hi[a]) / 2); let radius = 0; for (let k = i; k < i + n; k++) radius = Math.max(radius, Math.hypot(...spots[k].mid.map((v, a) => v - center[a])) + spots[k].reach); return { center, radius }; }; const bounds = Object.fromEntries(Object.entries(spans).map(([k, list]) => [k, list.map(bound)]));
   const near = ([i, n], limit) => { for (let k = i; k < i + n; k++) if (spots[k].remote - spots[k].reach < limit) return true; return false; };
   const uniform = (b, points) => gpu.uniform(new Float32Array([b.from, b.to, b.shadow ? 1 : 0, b.grow ?? 0, points, b.tubes ? 1 : 0, b.least ?? 1, 0]), '나무 거리');
-  const add = (family, b, group, index, count, span, box, label, firstIndex = 0) => scene.drawables.add(new Drawable({ family, vertex: [], index, indexCount: count, firstIndex, group, instances: span[1], firstInstance: span[0], center: box.center, radius: box.radius, ...box.crown === undefined ? { minDistance: Math.max(0, b.from - box.radius), maxDistance: b.to } : { minDistance: b.from && b.from + box.crown - 0.05, maxDistance: b.to + box.crown - box.radius + 0.05 }, castShadow: !!b.shadow, label }));
+  const add = (family, b, group, index, count, span, box, label, firstIndex = 0) => scene.drawables.add(new Drawable({ family, vertex: [], index, indexCount: count, firstIndex, group, instances: span[1], firstInstance: span[0], center: box.center, radius: box.radius, ...box.crown === undefined ? { minDistance: Math.max(0, b.from - box.radius), maxDistance: b.to } : { minDistance: b.from && b.from + box.crown - 0.05, maxDistance: b.to + box.crown - box.radius + 0.05 }, castShadow: !!b.shadow, ...b.shadow && { minCascade: b.shadow[0], maxCascade: b.shadow[1], sunOnly: true }, label }));
   for (const b of BARK_BANDS) { const group = renderer.group('bark', { 0: trees, 1: made.table, 2: made.skins, 3: uniform(b, 1) }); spans[b.per].forEach((s, k) => { if (!near(s, b.to)) return; const box = bounds[b.per][k]; if (b.tubes) add('bark', b, group, shared.tube, b.tubes * shared.perTube, s, box, '나무 껍질'); else { const [first, n] = forms[spots[s[0]].form].index; add('bark', b, group, made.index, n, s, box, '나무 껍질', first); } }); }
   for (const b of LEAF_BANDS) {
-    const entries = (points) => renderer.group('leaf', { 0: trees, 1: made.table, 2: made.leaves, 3: uniform(b, points) }), group = entries(b.points), brush = b.points > 4 ? entries(18) : null;
+    const groups = {}, entries = (points) => (groups[points] ??= renderer.group('leaf', { 0: trees, 1: made.table, 2: made.leaves, 3: uniform(b, points) })), brush = b.from < 14 && !b.shadow ? 18 : 4; // 바늘잎은 화면 가까이서만 여섯 가닥을 다 그린다
     spans[b.per].forEach((s, k) => {
-      if (!near(s, b.to)) return; let n = 0; for (let i = s[0]; i < s[0] + s[1]; i++) { const F = forms[spots[i].form], s0 = F.sp.leaf.size * spots[i].size, k2 = (s0 / Math.max(s0 * (b.least ?? 1), b.from * b.grow)) ** 2 * lerp(1, 0.72, smoothstep(18, 60, b.from)); n = Math.max(n, Math.ceil(F.leaves.count * Math.min(1, k2 * spots[i].leafy * 1.14))); }
-      const needles = brush && forms[spots[s[0]].form].sp.needles; add('leaf', b, needles ? brush : group, needles ? null : shared[b.points].buffer, n * (needles ? 18 : shared[b.points].per), s, bounds[b.per][k], '나뭇잎');
+      if (!near(s, b.to)) return; let n = 0; for (let i = s[0]; i < s[0] + s[1]; i++) { const F = forms[spots[i].form], s0 = F.sp.leaf.size * spots[i].size, k2 = (s0 / Math.max(s0 * (b.least ?? 1), b.from * (b.grow ?? 0) * (F.sp.leaf.grow ?? 1))) ** 2 * lerp(1, 0.72, smoothstep(18, 60, b.from)); n = Math.max(n, Math.ceil(F.leaves.count * Math.min(1, k2 * spots[i].leafy * 1.14))); }
+      const points = b.per === 'tree' && forms[spots[s[0]].form].sp.needles ? brush : b.points, mesh = shared[points]; add('leaf', b, entries(points), mesh?.buffer ?? null, n * (mesh?.per ?? points), s, bounds[b.per][k], '나뭇잎');
     });
   }
   return { colliders: spots.filter((t) => t.remote === 0).map((t) => ({ at: [t.x, t.z], r: t.kind === 'hazel' ? 0.4 * t.size : forms[t.form].girth * t.size * 1.2 + 0.04 })), count: spots.length, spots };

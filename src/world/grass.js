@@ -21,7 +21,7 @@ const BLADE_BANDS = [
   { from: 0, to: 7, points: 9, tile: 2, row: 6 }, { from: 7, to: 20, points: 5, tile: 4, row: 8 }, { from: 20, to: 36, points: 3, tile: 6, row: 9 }, { from: 36, to: 62, points: 3, tile: 8, row: 11 },
 ];
 const LITTER = { side: 8, layers: 3, full: 9, fade: 1.25 }; // 1m에 놓는 자리 수, 한 자리에 겹치는 잎 수, 다 그리는 거리, 줄어드는 세기
-const LITTER_BANDS = [{ from: 0, to: 8, points: 20, tile: 2, row: 7 }, { from: 8, to: 16, points: 7, tile: 4, row: 7 }, { from: 16, to: 22, points: 4, tile: 4, row: 9 }, { from: 22, to: 42, points: 4, tile: 6, row: 10 }];
+const LITTER_BANDS = [{ from: 0, to: 8, points: 38, tile: 2, row: 7 }, { from: 8, to: 16, points: 11, tile: 4, row: 7 }, { from: 16, to: 22, points: 4, tile: 4, row: 9 }, { from: 22, to: 42, points: 4, tile: 6, row: 10 }];
 
 /** 문 앞에서 길까지 밟아 다진 자리와의 거리(m). 디딤돌이 놓인 문간은 더 넓게 비운다. */
 const doorways = BUILDINGS.map((b) => { const [ax, az] = fromBuilding(b, 0, b.d / 2), [sx, sz] = fromBuilding(b, 0, b.d / 2 + 0.6), [bx, bz] = nearestRoad(ax, az).at; return { ax, az, sx, sz, vx: bx - ax, vz: bz - az }; });
@@ -84,6 +84,6 @@ export async function buildGrass(world, scene, heightAt, floorAt = () => -Infini
   };
   for (const b of [...BLADE_BANDS].reverse()) lay(0, b, b.tile * SIDE, BLADES, FULL, FADE, strip(b.points), '풀');
   for (const b of [...LITTER_BANDS].reverse()) lay(1, b, b.tile * LITTER.side, LITTER.layers, LITTER.full, LITTER.fade, LEAF_TRIANGLES[b.points], '낙엽');
-  lay(2, { from: 0, to: 60, points: 7, tile: 44, row: 1 }, 12, 1, 60, 1, LEAF_TRIANGLES[7], '지는 잎');
+  lay(2, { from: 0, to: 60, points: 11, tile: 44, row: 1 }, 12, 1, 60, 1, LEAF_TRIANGLES[11], '지는 잎');
   plantHerbs(world, scene, land.at, heightAt, new Random(5521));
 }

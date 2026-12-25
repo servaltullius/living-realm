@@ -4,6 +4,8 @@
 
 /** 해 그림자를 그리는 중인지. 해 그림자는 직교 투영이라 w가 늘 1이다. */
 fn sunPass() -> bool { return frame.viewProj[0].w == 0.0 && frame.viewProj[1].w == 0.0 && frame.viewProj[2].w == 0.0; }
+/** 해 그림자 지도의 옆으로 2m 넘게 벗어난 자리인지. 가장 높은 가문비나무의 꼭대기가 센 바람에 밀리는 폭 1.6m에 잎의 길이 0.4m를 더한 값이라, 바람을 셈하기 전에 버려도 그림자가 같다. 더 큰 잎을 쓰는 가장 넓은 지도는 가장자리 3m를 읽지 않는다. */
+fn offMap(p: vec3f) -> bool { let at = (frame.viewProj * vec4f(p, 1.0)).xy; let metre = length(vec3f(frame.viewProj[0].x, frame.viewProj[1].x, frame.viewProj[2].x)); return max(abs(at.x), abs(at.y)) > 1.0 + 2.0 * metre; }
 /** 그리지 않을 꼭짓점의 자리. 세 점이 한곳에 모여 버려진다. */
 const NOWHERE = vec4f(2.0, 2.0, 2.0, 1.0);
 
@@ -18,24 +20,38 @@ fn boughSway(p: vec3f, high: f32, flex: f32, phase: f32, gust: f32, t: f32) -> v
   return frame.wind.xyz * (lean + limb) + shiver - vec3f(0.0, limb * 0.25, 0.0);
 }
 
-// 잎 하나는 가운데 줄(밑동, 가운데, 끝)과 양옆 두 점으로 된 여섯 삼각형이다.
-// 점 번호: 0 밑동, 1 가운데, 2 끝, 3·4 왼쪽 아래·위, 5·6 오른쪽 아래·위. 값은 x 옆으로, y 길이 방향, z 접혀 올라간 정도.
-const LEAF_SHAPES = array<array<vec3f, 7>, 4>(
-  array<vec3f, 7>(vec3f(0.0, 0.0, 0.0), vec3f(0.0, 0.52, 0.02), vec3f(0.0, 1.0, -0.10), vec3f(-0.21, 0.36, 0.07), vec3f(-0.30, 0.74, 0.06), vec3f(0.23, 0.30, 0.07), vec3f(0.29, 0.68, 0.06)), // 참나무
-  array<vec3f, 7>(vec3f(0.0, 0.0, 0.0), vec3f(0.0, 0.40, 0.03), vec3f(0.0, 1.0, -0.12), vec3f(-0.54, 0.40, 0.10), vec3f(-0.27, 0.64, 0.06), vec3f(0.53, 0.36, 0.10), vec3f(0.28, 0.62, 0.06)), // 단풍
-  array<vec3f, 7>(vec3f(0.0, 0.0, 0.0), vec3f(0.0, 0.42, 0.02), vec3f(0.0, 1.0, -0.08), vec3f(-0.37, 0.30, 0.06), vec3f(-0.25, 0.62, 0.05), vec3f(0.38, 0.28, 0.06), vec3f(0.24, 0.64, 0.05)), // 자작
-  array<vec3f, 7>(vec3f(0.0, 0.0, 0.0), vec3f(0.0, 0.48, 0.02), vec3f(0.0, 1.0, -0.10), vec3f(-0.40, 0.42, 0.06), vec3f(-0.30, 0.72, 0.05), vec3f(0.40, 0.40, 0.06), vec3f(0.31, 0.70, 0.05))); // 개암
-/** 코앞에서 보는 잎의 가장자리. 밑동에서 끝으로 한쪽에 여섯 점씩이다. 점 번호는 0 밑동, 1..18 가로줄 여섯(왼쪽, 가운데, 오른쪽), 19 끝. */
-const LEAF_EDGES = array<array<vec2f, 6>, 4>(
-  array<vec2f, 6>(vec2f(0.09, 0.14), vec2f(0.21, 0.30), vec2f(0.13, 0.40), vec2f(0.29, 0.58), vec2f(0.19, 0.68), vec2f(0.22, 0.86)), array<vec2f, 6>(vec2f(0.36, 0.00), vec2f(0.29, 0.18), vec2f(0.57, 0.44), vec2f(0.29, 0.50), vec2f(0.30, 0.69), vec2f(0.12, 0.81)),
-  array<vec2f, 6>(vec2f(0.22, 0.05), vec2f(0.39, 0.22), vec2f(0.34, 0.36), vec2f(0.30, 0.50), vec2f(0.18, 0.69), vec2f(0.08, 0.86)), array<vec2f, 6>(vec2f(0.22, 0.03), vec2f(0.38, 0.19), vec2f(0.44, 0.42), vec2f(0.42, 0.63), vec2f(0.27, 0.82), vec2f(0.08, 0.92)));
-fn fineLeaf(kind: u32, i: u32) -> vec3f {
-  if (i == 0u) { return vec3f(0.0); } if (i == 19u) { return vec3f(0.0, 1.0, -0.12); } let e = LEAF_EDGES[kind][(i - 1u) / 3u]; let x = (f32((i - 1u) % 3u) - 1.0) * e.x; return vec3f(x, mix(0.05 + e.y * 0.90, e.y, abs(x) / e.x), 0.05 - 0.16 * sq(e.y) + 0.16 * abs(x));
+// 넓은 잎의 모양. x는 옆으로, y는 잎자루가 붙은 곳에서 끝으로 잰 값이고 잎의 길이가 1이다. 단풍과 참나무는 스캔한 잎 사진에서 읽었다.
+/** 코앞에서 보는 잎의 한쪽 가장자리. 밑동에서 끝으로 열두 점이고, z는 가운데 줄에서 그 점과 이을 자리다. */
+const LEAF_EDGES = array<array<vec3f, 12>, 4>(
+  array<vec3f, 12>(vec3f(0.070, 0.11, 0.15), vec3f(0.075, 0.19, 0.22), vec3f(0.120, 0.29, 0.31), vec3f(0.085, 0.35, 0.36), vec3f(0.240, 0.53, 0.53), vec3f(0.170, 0.59, 0.58), vec3f(0.290, 0.70, 0.68), vec3f(0.270, 0.76, 0.73), vec3f(0.180, 0.79, 0.76), vec3f(0.205, 0.87, 0.83), vec3f(0.125, 0.905, 0.86), vec3f(0.080, 0.975, 0.93)), // 참나무
+  array<vec3f, 12>(vec3f(0.240, -0.13, 0.01), vec3f(0.340, -0.08, 0.02), vec3f(0.540, -0.09, 0.03), vec3f(0.780, 0.04, 0.05), vec3f(0.475, 0.175, 0.08), vec3f(0.665, 0.41, 0.11), vec3f(0.580, 0.55, 0.13), vec3f(0.625, 0.78, 0.15), vec3f(0.390, 0.735, 0.19), vec3f(0.214, 0.52, 0.38), vec3f(0.240, 0.80, 0.66), vec3f(0.125, 0.87, 0.76)), // 단풍
+  array<vec3f, 12>(vec3f(0.200, 0.02, 0.07), vec3f(0.340, 0.11, 0.15), vec3f(0.410, 0.25, 0.28), vec3f(0.350, 0.30, 0.32), vec3f(0.355, 0.39, 0.40), vec3f(0.285, 0.44, 0.45), vec3f(0.280, 0.54, 0.54), vec3f(0.210, 0.585, 0.58), vec3f(0.200, 0.69, 0.67), vec3f(0.130, 0.735, 0.71), vec3f(0.110, 0.83, 0.80), vec3f(0.050, 0.90, 0.86)), // 자작
+  array<vec3f, 12>(vec3f(0.190, -0.02, 0.03), vec3f(0.320, 0.07, 0.11), vec3f(0.390, 0.20, 0.23), vec3f(0.420, 0.34, 0.36), vec3f(0.420, 0.46, 0.46), vec3f(0.385, 0.50, 0.50), vec3f(0.385, 0.61, 0.60), vec3f(0.335, 0.66, 0.64), vec3f(0.315, 0.75, 0.72), vec3f(0.235, 0.79, 0.76), vec3f(0.120, 0.86, 0.82), vec3f(0.045, 0.92, 0.88))); // 개암
+/** 조금 떨어져서 보는 잎의 한쪽 가장자리 네 점. 갈래의 끝과 갈래 사이의 골만 남긴다. */
+const LEAF_LOBES = array<array<vec2f, 4>, 4>(
+  array<vec2f, 4>(vec2f(0.130, 0.30), vec2f(0.255, 0.56), vec2f(0.175, 0.62), vec2f(0.270, 0.78)), array<vec2f, 4>(vec2f(0.800, -0.07), vec2f(0.560, 0.21), vec2f(0.680, 0.76), vec2f(0.290, 0.66)),
+  array<vec2f, 4>(vec2f(0.340, 0.10), vec2f(0.390, 0.27), vec2f(0.290, 0.50), vec2f(0.150, 0.73)), array<vec2f, 4>(vec2f(0.300, 0.04), vec2f(0.420, 0.30), vec2f(0.390, 0.58), vec2f(0.210, 0.81)));
+/** 열한 점짜리의 부챗살이 모이는 가운데 점의 y. */
+const LEAF_HEARTS = array<f32, 4>(0.50, 0.36, 0.35, 0.45);
+/** 멀리서 쓰는 마름모: 옆 너비, 가장 넓은 곳의 y, 밑동, 끝. 넓이를 위의 잎과 같게 두어야 멀어져도 우듬지가 성겨지지 않는다. */
+const LEAF_KITES = array<vec4f, 4>(vec4f(0.29, 0.66, 0.0, 1.0), vec4f(0.86, 0.42, -0.14, 1.06), vec4f(0.46, 0.30, 0.0, 1.0), vec4f(0.60, 0.42, 0.0, 1.0));
+/** 떨어진 잎의 길이(m). 네모를 꽉 채우는 단풍은 짧게 잡아야 실제 잎의 너비(10cm쯤)가 되고 멀리서 큰 세모 판으로 보이지 않는다. */
+const LITTER_SIZE = array<f32, 4>(0.095, 0.068, 0.062, 0.090);
+/** 넓은 잎 하나의 i번째 점. points는 잎 하나의 꼭짓점 수(38 코앞, 11 가까이, 4 멀리)이고 삼각형은 leafmesh.js가 잇는다. z는 가운데 줄에서 접혀 올라가고 끝이 처진 정도다. */
+fn leafPoint(kind: u32, points: u32, i: u32) -> vec3f {
+  var p = vec2f(0.0);
+  if (points == 4u) { let k = LEAF_KITES[kind]; p = array<vec2f, 4>(vec2f(0.0, k.z), k.xy, vec2f(0.0, k.w), vec2f(-k.x, k.y))[i]; }
+  else if (i == points - 1u) { p = vec2f(0.0, 1.0); }
+  else if (points == 11u) { if (i == 1u) { p = vec2f(0.0, LEAF_HEARTS[kind]); } else if (i > 1u) { p = LEAF_LOBES[kind][(i - 2u) / 2u] * vec2f(select(-1.0, 1.0, i % 2u == 0u), 1.0); } }
+  else if (i > 0u) { let e = LEAF_EDGES[kind][(i - 1u) / 3u]; let side = f32((i - 1u) % 3u) - 1.0; p = vec2f(side * e.x, select(e.y, e.z, side == 0.0)); }
+  return vec3f(p, 0.05 + 0.16 * abs(p.x) - 0.16 * (p.y * p.y + 0.6 * p.x * p.x));
 }
-/** 멀리서 쓰는 네모꼴의 점이 잎의 어느 점인지. */
-const QUAD_POINTS = array<u32, 4>(0u, 5u, 2u, 3u);
-/** 네모꼴의 넓이를 본디 잎과 같게 맞추는 옆 너비 배율. */
-const QUAD_WIDEN = array<f32, 4>(1.65, 0.80, 1.10, 1.17);
+/** 잎맥까지의 거리(x)와 곁맥의 무늬(y). 단풍잎은 굵은 맥 다섯이 잎자루에서 갈래 끝으로 퍼지고, 다른 잎은 가운데 줄 하나에서 곁맥이 나온다. */
+fn leafVeins(kind: u32, uv: vec2f) -> vec2f {
+  var q = vec2f(abs(uv.x), uv.y);
+  if (kind == 1u) { let a = vec2f(0.625, 0.781); let b = vec2f(0.999, 0.051); let at = q; for (var i = 0u; i < 2u; i++) { let d = select(a, b, i == 1u); let across = abs(at.x * d.y - at.y * d.x); if (across < q.x && dot(at, d) > 0.0) { q = vec2f(across, dot(at, d)); } } }
+  return vec2f(q.x, abs(fract((q.y - q.x * 0.75) * 7.0) - 0.5));
+}
 
 // 물드는 차례 네 단계(선형 색). 종류마다 푸를 때, 막 물들 때, 한창일 때, 질 때. 넷째까지가 넓은 잎이다.
 const AUTUMN = array<array<vec3f, 4>, 6>(
@@ -54,7 +70,7 @@ fn plantSun(p: vec3f, px: vec2f, push: f32) -> f32 {
   let jit = ign(px); let q = p + frame.sunDir.xyz * push;
   for (var c = 1u; c < 4u; c++) {
     let info = frame.cascadeInfo[c]; let s = frame.cascade[c] * vec4f(q, 1.0); let m = max(abs(s.x), abs(s.y)); if (m > 0.97 - 0.05 * jit || s.z <= 0.0 || s.z >= 1.0) { continue; }
-    let uv = s.xy * vec2f(0.5, -0.5) + 0.5; let r = max(0.045 / info.x, 1.1 / 2048.0); var lit = 0.0;
+    let uv = s.xy * vec2f(0.5, -0.5) + 0.5; let r = max(0.022 / info.x, 1.1 / 2048.0); var lit = 0.0;
     for (var i = 0; i < 5; i++) { lit += textureSampleCompareLevel(shadowMap, sampShadow, uv + vogel(f32(i), 5.0, jit * 6.2831853) * r, c, s.z + info.y * 1.2 / info.z); }
     return lit * 0.2;
   }

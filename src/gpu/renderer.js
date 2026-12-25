@@ -36,6 +36,7 @@ export class Drawable {
     this.castShadow = o.castShadow ?? true;
     this.maxCascade = o.maxCascade ?? 3;  // 이보다 넓은 그림자에는 그리지 않는다
     this.minCascade = o.minCascade ?? 0;
+    this.sunOnly = o.sunOnly ?? false; // 해의 그림자에만 그린다. 화면과 등불에서는 뺀다
     this.visible = true;
     this.maxDistance = o.maxDistance ?? Infinity;
     this.minDistance = o.minDistance ?? 0;
@@ -308,7 +309,7 @@ export class Renderer {
       const near = [170, 170, 240, 420][i], back = [r + 2, r + 10, r + 30, r + 120][i];
       const eye = add(add(mul(x, sx), mul(y, sy)), mul(L, sz + near));
       const view = new Float32Array([x[0], y[0], L[0], 0, x[1], y[1], L[1], 0, x[2], y[2], L[2], 0, -dot(x, eye), -dot(y, eye), -dot(L, eye), 1]);
-      return { m: mat4Mul(mat4OrthoRev(r, 0, near + back), view), r, texel, range: near + back, center: c };
+      return { m: mat4Mul(mat4OrthoRev(r, 0, near + back), view), r, texel, range: near + back, near, center: c };
     });
   }
 
@@ -323,7 +324,11 @@ export class Renderer {
     const pj = new Float32Array(proj);
     pj[8] -= jx; pj[9] -= jy; // w = -z 이므로 부호가 뒤집힌다
     const vp = mat4Mul(pj, view);
-    this.cascades = this.computeCascades(scene, camera);
+    // 먼 땅을 맡은 단계 3은 두 장에 한 번만 다시 그리고, 그 사이에는 그릴 때의 행렬로 읽는다. 시야가 한 장에 4m 넘게 옮겨 가면 바로 다시 그린다
+    const made = this.computeCascades(scene, camera), last = this.cascades?.[3];
+    this.farShadow = !last || this.historyReset || this.frameIndex % 2 === 0 || Math.hypot(...last.center.map((v, i) => v - made[3].center[i])) > 4;
+    if (!this.farShadow) made[3] = last;
+    this.cascades = made;
     if (this.historyReset) this.prevViewProj = clean;
     d.set(vp, 0); d.set(clean, 16); d.set(this.prevViewProj, 32); d.set(view, 48); d.set(mat4Invert(vp), 64);
     this.cascades.forEach((c, i) => { d.set(c.m, 80 + i * 16); d.set([c.r, c.texel, c.range, 0], 144 + i * 4); });
@@ -404,24 +409,25 @@ export class Renderer {
     this.updateSky(enc, scene, this.skyDirty);
     if (this.skyDirty) { this.skyDirty = false; }
 
-    const order = Object.keys(FAMILIES);
-    const sorted = [...scene.drawables].filter((d) => d.visible && d.instances > 0 && d.indexCount > 0).sort((a, b) => order.indexOf(a.family) - order.indexOf(b.family));
-    const planes = frustumPlanes(this.clean);
-    const camDist = (d) => Math.hypot(d.center[0] - camera.position[0], d.center[1] - camera.position[1], d.center[2] - camera.position[2]);
-    const inRange = sorted.filter((d) => { const q = camDist(d); return q - d.radius < d.maxDistance && q + (d.minDistance ? 0 : 1e9) >= d.minDistance; });
-    const seen = inRange.filter((d) => sphereVisible(planes, d.center, d.radius));
+    const order = Object.keys(FAMILIES), byFamily = (list) => list.sort((a, b) => order.indexOf(a.family) - order.indexOf(b.family)); // 거리 안에 든 만여 개를 통째로 정렬하면 CPU를 0.4ms 쓴다. 단계마다 고르고 남은 수백 개만 정렬한다
+    const planes = frustumPlanes(this.clean), [px, py, pz] = camera.position;
+    const camDist = ({ center: c }) => Math.sqrt((c[0] - px) ** 2 + (c[1] - py) ** 2 + (c[2] - pz) ** 2);
+    const inRange = [...scene.drawables].filter((d) => {
+      if (!d.visible || !(d.instances > 0) || !(d.indexCount > 0)) return false;
+      const q = camDist(d); return q - d.radius < d.maxDistance && q >= d.minDistance;
+    });
+    const seen = byFamily(inRange.filter((d) => !d.sunOnly && sphereVisible(planes, d.center, d.radius)));
     const opaque = seen.filter((d) => !FAMILIES[d.family].transparent), clear = seen.filter((d) => FAMILIES[d.family].transparent);
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (this.farShadow ? 4 : 3); i++) {
       const c = this.cascades[i];
-      const L = scene.sun.dir;
-      const list = inRange.filter((d) => {
-        if (!d.castShadow || FAMILIES[d.family].transparent || i > d.maxCascade || i < d.minCascade) return false;
-        const v = [d.center[0] - c.center[0], d.center[1] - c.center[1], d.center[2] - c.center[2]];
-        const t = dot(v, L);
-        const perp = Math.sqrt(Math.max(0, dot(v, v) - t * t));
-        return perp < c.r * 1.42 + d.radius && t > -(c.r * 1.5 + d.radius + 40);
-      });
+      const [lx, ly, lz] = scene.sun.dir, [cx, cy, cz] = c.center;
+      const list = byFamily(inRange.filter((d) => {
+        if (!d.castShadow || i > d.maxCascade || i < d.minCascade || FAMILIES[d.family].transparent) return false;
+        const x = d.center[0] - cx, y = d.center[1] - cy, z = d.center[2] - cz, t = x * lx + y * ly + z * lz;
+        const perp = Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t));
+        return perp < c.r * 1.42 + d.radius && t > -(c.r * 1.5 + d.radius + 40) && t < c.near + d.radius;
+      }));
       const pass = enc.beginRenderPass({ label: `shadow${i}`, colorAttachments: [], timestampWrites: this.stamp(`shadow${i}`), depthStencilAttachment: { view: this.shadowViews[i], depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } });
       pass.setBindGroup(0, this.group0Shadow[i]);
       this.drawList(pass, list, 'shadow');
@@ -431,8 +437,8 @@ export class Renderer {
       const d = this.frameData; const keep = d.slice(0, 160); d.set(m, 0); d[147] = -1; light.pos.forEach((x, k) => { d[151 + k * 4] = x; }); // 등불의 그림자라는 표시와 등불의 자리
       gpu.queue.writeBuffer(this.shadowFrame[4 + i], 0, d); d.set(keep, 0);
       const pl = frustumPlanes(m);
-      const list = inRange.filter((q) => q.castShadow && !FAMILIES[q.family].transparent && !q.noLampShadow
-        && Math.hypot(q.center[0] - light.pos[0], q.center[1] - light.pos[1], q.center[2] - light.pos[2]) < light.radius + q.radius && sphereVisible(pl, q.center, q.radius));
+      const list = byFamily(inRange.filter((q) => q.castShadow && !FAMILIES[q.family].transparent && !q.sunOnly
+        && Math.hypot(q.center[0] - light.pos[0], q.center[1] - light.pos[1], q.center[2] - light.pos[2]) < light.radius + q.radius && sphereVisible(pl, q.center, q.radius)));
       const pass = enc.beginRenderPass({ label: `lamp${i}`, colorAttachments: [], depthStencilAttachment: { view: this.lampViews[i], depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } });
       pass.setBindGroup(0, this.group0Shadow[4 + i]);
       this.drawList(pass, list, 'shadow');

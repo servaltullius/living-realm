@@ -12,7 +12,7 @@ export const HERO = {
   armor: { wine: WINE, navy: NAVY, cord: THREAD, leather: HIDE, strap: DARK_HIDE, mud: 0.2 },
   wear: wearColors({ outer: WINE, trousers: [0.022, 0.021, 0.020], leather: HIDE, leatherDark: DARK_HIDE, mud: [0.30, 0.35] }),
   cloth: { skirt: { length: 0.348, waist: 1.02, flare: 1.36, deep: 0.35, gap: 1.5, cols: 60, rows: 14, stiff: 0.4, weight: 0.8, trim: [0.20, 0.130, 0.062], trimWidth: 0.010, cut: { side: NAVY, front: [0.112, 0.150, 0.046, 0.06], back: [0.088, 0.165, 0.022, 0.36], rise: 0.074, mail: 0.265, thread: THREAD } } },
-  motion: { sway: 0.95, width: 0.82, armOut: 20, toeOut: 5, swing: 1.05, left: 0.45, pump: 0.72, loose: 1.0, energy: 1.8, warm: 1, tuck: 3.2 },
+  motion: { sway: 0.95, width: 0.82, armOut: 20, toeOut: 5, swing: 1.05, left: 0.45, pump: 0.72, loose: 1.0, energy: 1.8, warm: 1, tuck: 3.2, rest: 1 },
 };
 
 // ── 마을 사람들 ─────────────────────────────────────────────────────────

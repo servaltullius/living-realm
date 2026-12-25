@@ -2,23 +2,23 @@
 import { clamp, lerp, smoothstep } from '../../core/math.js';
 
 const RAD = Math.PI / 180;
-/** 셰이더의 LEAF_SHAPES, AUTUMN과 같은 차례다. */
+/** 셰이더의 LEAF_EDGES, AUTUMN과 같은 차례다. */
 export const KIND = { oak: 0, maple: 1, birch: 2, hazel: 3, pine: 4, spruce: 5 };
 
-// bark는 껍질 색, grain은 껍질 무늬가 1m에 되풀이되는 횟수와 세로로 늘인 정도다.
+// bark는 껍질 색, grain은 껍질 무늬가 1m에 되풀이되는 횟수와 세로로 늘인 정도다. leaf.grow는 멀어질 때 잎을 키우는 배율이다. 단풍은 잎 모양이 네모를 꽉 채워 같은 크기라도 넓게 보이므로 덜 키우고, 우듬지 속의 어둠을 셈할 때는 그만큼 큰 잎으로 친다.
 // 가지 단계마다: gap 어미 가지에서 돋는 간격(m), from 돋기 시작하는 자리(0..1), angle 어미 가지와 벌어지는 각(도, 밑동에서 끝으로), len 길이, seg 한 마디(m), wander 굽는 정도, up 위로 솟는 힘, sag 끝이 처지는 힘, flat 옆으로만 돋는 정도
 // profile은 우듬지의 높이 비율(0 아래, 1 꼭대기)에 따른 너비 비율이다.
 const oval = (peak, power) => (t) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t - peak) / (t < peak ? peak + 0.35 : 1.03 - peak), power)), 1 / power);
 export const SPECIES = {
   oak: {
     height: 12.8, girth: 0.36, radius: 6.1, base: 0.22, top: 0.70, lean: 0.03, kinks: 0.10, profile: oval(0.42, 2.2), roots: 7, moss: 1, layer: 24, grain: [1.9, 0.62], bark: [0.52, 0.50, 0.48],
-    leaf: { size: 0.145, count: 30000 }, tips: 0.0032,
+    leaf: { size: 0.153, count: 30000 }, tips: 0.0032,
     limb: { count: 10, angle: [84, 24], seg: 0.50, wander: 0.30, up: 0.05, sag: 0.012, seek: 0.5 },
     tiers: [{ gap: 0.60, from: 0.22, angle: [66, 42], len: 0.44, seg: 0.36, wander: 0.34, up: 0.05, sag: 0.02, seek: 0.7 }, { gap: 0.29, from: 0.12, angle: [62, 40], len: [0.65, 1.2], seg: 0.22, wander: 0.34, up: 0.05, sag: 0.03, seek: 0.5 }, { gap: 0.20, from: 0.10, angle: [60, 38], len: [0.20, 0.44], seg: 0.14, wander: 0.22, up: 0.0, sag: 0.10, seek: 0 }],
   },
   maple: {
     height: 13.6, girth: 0.26, radius: 4.8, base: 0.17, top: 0.93, lean: 0.03, kinks: 0.06, profile: oval(0.34, 2.0), roots: 6, moss: 0.8, layer: 24, grain: [2.6, 0.50], bark: [0.60, 0.58, 0.56],
-    leaf: { size: 0.140, count: 30000 }, tips: 0.003,
+    leaf: { size: 0.106, grow: 0.757, count: 30000 }, tips: 0.003,
     limb: { count: 21, angle: [70, 24], seg: 0.45, wander: 0.27, up: 0.09, sag: 0.02, seek: 0.4 },
     tiers: [{ gap: 0.50, from: 0.20, angle: [52, 38], len: 0.42, seg: 0.34, wander: 0.22, up: 0.06, sag: 0.03, seek: 0.6 }, { gap: 0.27, from: 0.12, angle: [52, 38], len: [0.55, 1.05], seg: 0.22, wander: 0.24, up: 0.04, sag: 0.05, seek: 0.4 }, { gap: 0.22, from: 0.10, angle: [50, 38], len: [0.20, 0.42], seg: 0.14, wander: 0.2, up: 0, sag: 0.12, seek: 0 }],
   },
@@ -209,7 +209,7 @@ function leaves(sp, rnd, S, grove) {
     }
   }
   // 잎이 가린 정도: 칸마다 하늘과 바깥 쪽으로 잎의 두께를 잰다.
-  dens.fill(0); dark.fill(-1); for (let i = 0; i < n; i++) { const v = vox(X[i], Y[i], Z[i]); if (v >= 0) dens[v] += 1; } const area = (size * size * (sp.needles ? 0.24 : 0.36)) / (VOX * VOX); const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2, cy = lerp(lo[1], hi[1], 0.42), rx = Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2, ry = hi[1] - cy;
+  dens.fill(0); dark.fill(-1); for (let i = 0; i < n; i++) { const v = vox(X[i], Y[i], Z[i]); if (v >= 0) dens[v] += 1; } const area = ((size / (sp.leaf.grow ?? 1)) ** 2 * (sp.needles ? 0.24 : 0.36)) / (VOX * VOX); const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2, cy = lerp(lo[1], hi[1], 0.42), rx = Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2, ry = hi[1] - cy;
   const keys = new Float64Array(n), data = new Uint32Array(n * 4), half = new Uint16Array(data.buffer), small = new Uint8ClampedArray(data.buffer), E = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]].map((e) => e || 1); const depth = new Float32Array(n), outer = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const v = vox(X[i], Y[i], Z[i]); if (v >= 0) { if (dark[v] < 0) { const x = X[i], y = Y[i], z = Z[i]; let ox = x - cx, oy = (y - cy) * 0.8, oz = z - cz; const l = 1 / (Math.sqrt(ox * ox + oy * oy + oz * oz) || 1); ox *= l; oy *= l; oz *= l; let up = 0, side = 0; for (let k = 1; k < 6; k++) { const a = vox(x, y + k * VOX, z), b = vox(x + ox * k * VOX, y + oy * k * VOX, z + oz * k * VOX); if (a >= 0) up += dens[a]; if (b >= 0) side += dens[b]; } dark[v] = (0.5 * dens[v] + 0.45 * up + 0.55 * side) * area; } depth[i] = dark[v]; }

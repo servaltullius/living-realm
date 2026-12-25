@@ -122,3 +122,40 @@ for (const [name, ground] of [['낮은 턱을 오를', stairs(0.10, 1)], ['턱�
   const { tilt, leap, rise, splay, sunk } = overStep(v, ground);
   within('막 디딘 발끝이 들린 각(도)', tilt, 0, v === RUN ? 10 : 25); within('발목이 한 장에 간 거리(cm)', leap, 0, 25); within('흔드는 발목이 한 장에 솟은 높이(cm)', rise, 0, 9.5); within('발이 묻힌 장(%)', sunk, 0, 0.3); if (!name.startsWith('세')) within('무릎이 벌어진 횟수', splay, 0, 4); // 세 칸(51cm)을 한 걸음에 달려 오르면 무릎이 엉덩이 높이까지 올라가 아직 옆으로 벌어진다
 });
+
+/** 90초 동안 가만히 선 몸을 잰다(cm와 도). stand는 한쪽에 기댄 장의 값이고, jolt는 관절이 1/60초 사이에 튄 거리(mm)다. */
+function standing(look, ground = flat) {
+  const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...look.motion }), rows = [], D = 180 / Math.PI, names = ['hips', 'chest', 'head', 'handL', 'handR', 'shinL', 'shinR']; let a, b, jolt = 0, steps = 0; motion.onStep = () => steps++; const sides = new Set();
+  for (let i = 0; i < 90 * 60; i++) {
+    motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 0, ground }); person.pose.solve(); const P = (n) => person.pose.worldP[BONE[n]], now = names.map((n) => [...P(n)]); if (a && i > 60) now.forEach((p, k) => { jolt = Math.max(jolt, Math.hypot(...sub(sub(p, b[k]), sub(b[k], a[k]))) * 1000); }); a = b; b = now;
+    if (!motion.settled || Math.abs(motion.s.shift.x) < 0.9 || motion.feet.some((f) => f.swing)) continue;
+    const side = motion.weightSide, [near, far] = side > 0 ? ['L', 'R'] : ['R', 'L'], bend = (S) => { const u = norm(sub(P(`thigh${S}`), P(`shin${S}`))), v = norm(sub(P(`foot${S}`), P(`shin${S}`))); return 180 - Math.acos(u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) * D; }, wide = (S) => { const d = sub(P(`hand${S}`), P(`arm${S}`)); return Math.atan2(Math.abs(d[0]), -d[1]) * D; }; sides.add(side);
+    rows.push({ apart: Math.abs(P('footL')[0] - P('footR')[0]) * 100, ahead: Math.abs(P('footL')[2] - P('footR')[2]) * 100, over: (P('hips')[0] - (P('footL')[0] + P('footR')[0]) / 2) * side * 100, soft: bend(far) - bend(near), arms: wide(near) - wide(far) });
+  }
+  const mean = (k) => rows.reduce((t, r) => t + r[k], 0) / rows.length; return { stand: Object.fromEntries(Object.keys(rows[0]).map((k) => [k, mean(k)])), jolt, steps, sides: sides.size };
+}
+
+test('주인공은 가만히 서면 한쪽 다리에 기대고, 발을 옮기지 않고 다른 다리로 바꾸며 몸이 튀지 않는다', () => { // 편히 선 사람의 두 뒤꿈치는 평균 17cm 떨어져 있고, 오래 서면 두 다리에 번갈아 기댄다(docs/engine.md의 '서기')
+  for (const [name, ground] of [['평지', flat], ['비탈', (x, z) => 0.10 * z]]) {
+    const { stand, jolt, steps, sides } = standing(HERO, ground); within(`${name} 두 발 사이`, stand.apart, 16, 24); within(`${name} 앞으로 내놓은 발`, stand.ahead, 7, 15); within(`${name} 기댄 발 쪽으로 옮긴 골반`, stand.over, 3, 9); within(`${name} 쉬는 다리의 무릎을 더 굽힌 각`, stand.soft, 5, 25); within(`${name} 두 팔을 벌린 각의 차이`, stand.arms, 2, 14);
+    assert.equal(sides, 2, `${name}: 90초 동안 한쪽 다리로만 섰다`); assert.equal(steps, 0, `${name}: 가만히 서서 발을 ${steps}번 옮겼다`); assert.ok(jolt < 5, `${name}: 관절이 한 장에 ${jolt.toFixed(1)}mm 튄다`);
+  }
+  for (const [name, ground] of [['앞에 턱이 있을 때', (x, z) => (z > 0.05 ? 0.15 : 0)], ['옆에 턱이 있을 때', (x) => (x > 0.02 ? 0.15 : 0)]]) { const { jolt } = standing(HERO, ground); assert.ok(jolt < 5, `${name}: 관절이 한 장에 ${jolt.toFixed(1)}mm 튄다`); }
+});
+
+test('멈출 때마다 같은 발만 앞에 두지 않는다', () => {
+  for (const [name, look] of [['주인공', HERO], ...Object.entries(FOLK)]) {
+    const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 5, ...look.motion }), led = { L: 0, R: 0 }, pos = [0, 0, 0]; let v = 0;
+    for (let i = 0, t = 0; i < 160 * 60; i++, t += 1 / 60) { const go = t % 8 < 2.4 + (Math.floor(t / 8) % 5) * 0.13; v += Math.max(-4 / 60, Math.min(4 / 60, (go ? 1.35 : 0) - v)); pos[2] += v / 60; motion.update(1 / 60, { pos: [...pos], vel: [0, v], yaw: 0, ground: flat }); if ((i + 1) % 480) continue; person.pose.solve(); led[person.pose.worldP[BONE.footL][2] > person.pose.worldP[BONE.footR][2] ? 'L' : 'R']++; }
+    assert.ok(led.L >= 3 && led.R >= 3, `${name}: 스무 번 멈추는 동안 앞에 둔 발이 왼발 ${led.L}번, 오른발 ${led.R}번이다`);
+  }
+});
+
+test('제자리에서 좌우로 빠르게 돌아도 고쳐 딛는 발이 튀지 않는다', () => { // 발이 떠 있을 때 기댈 다리를 바꾸면 디딜 자리가 한 장에 6~12cm 옮겨 간다
+  const names = ['footL', 'footR', 'shinL', 'shinR'];
+  for (const [name, look] of [['주인공', HERO], ...Object.entries(FOLK)]) for (const [land, ground] of [['평지', flat], ['옆으로 기운 땅', (x) => 0.12 * x]]) for (const seed of [3, 5]) {
+    const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed, ...look.motion }); let a, b, jolt = 0;
+    for (let i = 0; i < 45 * 60; i++) { const t = i / 60; motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 1.6 * Math.sin(t * 0.9) * Math.min(1, Math.max(0, t - 3)), ground }); person.pose.solve(); const now = names.map((n) => [...person.pose.worldP[BONE[n]]]); if (a && i > 60) now.forEach((p, k) => { jolt = Math.max(jolt, Math.hypot(...sub(sub(p, b[k]), sub(b[k], a[k]))) * 1000); }); a = b; b = now; }
+    assert.ok(jolt < 30, `${name} ${land}(씨 ${seed}): 다리가 한 장에 ${jolt.toFixed(0)}mm 튄다`);
+  }
+});

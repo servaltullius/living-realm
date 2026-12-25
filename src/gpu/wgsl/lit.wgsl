@@ -32,6 +32,10 @@ fn envBrdf(f0: vec3f, rough: f32, nv: f32) -> vec3f {
 }
 fn vogel(i: f32, n: f32, phi: f32) -> vec2f { let r = sqrt((i + 0.5) / n); let t = i * 2.39996323 + phi; return r * vec2f(cos(t), sin(t)); }
 
+/** 해의 겉보기 반지름(라디안). 그림자는 가리는 것까지의 거리에 이 값을 곱한 만큼 번진다. */
+const SUN_RADIUS = 0.0047;
+/** 그림자가 번지는 한계(m). 해가 낮아 잎에서 땅까지 수십 m를 가므로 끝까지 번지게 두면 잎과 가지가 얼룩으로 뭉개진다. */
+const SOFTEST = 0.05;
 /** 해 그림자. 가까운 물체의 그림자는 또렷하고 멀수록 번진다. */
 fn sunShadow(p: vec3f, n: vec3f, px: vec2f) -> f32 { return sunShadowSoft(p, n, px, 0.9); }
 /** least: 경계를 적어도 이만큼(그림자 지도의 칸) 흐린다. */
@@ -47,7 +51,7 @@ fn sunShadowSoft(p: vec3f, n: vec3f, px: vec2f, least: f32) -> f32 {
       if (d > s.z + bias) { sum += d; cnt += 1.0; }
     }
     if (cnt < 0.5 && least < 1.0) { return 1.0; }
-    let dz = (sum / max(cnt, 1.0) - s.z) * info.z; let pen = clamp(dz * 0.012 / (info.x * 2.0), least / size, 0.012); var lit = 0.0; let N = 14;
+    let dz = (sum / max(cnt, 1.0) - s.z) * info.z; let pen = clamp(min(dz * SUN_RADIUS, SOFTEST) / (info.x * 2.0), least / size, 0.012); var lit = 0.0; let N = 14;
     for (var i = 0; i < N; i++) { lit += textureSampleCompareLevel(shadowMap, sampShadow, uv + vogel(f32(i), f32(N), phi) * pen, c, s.z + bias); }
     return lit / f32(N);
   }
