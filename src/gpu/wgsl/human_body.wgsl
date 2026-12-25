@@ -30,10 +30,11 @@ fn handLocal(s: vec3f) -> vec3f { let q = s - wristJ(); return vec3f(dot(q, J[6]
 fn fingerSDF(h: vec3f, i: i32) -> vec2f { // x 거리, y 손톱
   let a = J[9 + i * 4].xyz; let b = J[10 + i * 4].xyz; let c = J[11 + i * 4].xyz; let e = J[12 + i * 4].xyz; let r = J[9 + i * 4].w; var d = sdCone(h, a, b, r * 1.10, r * 0.98); d = smin(d, sdCone(h, b, c, r * 0.97, r * 0.90), 0.16); d = smin(d, sdCone(h, c, e, r * 0.90, r * 0.72), 0.14);
   let up = normalize(cross(cross(e - c, vec3f(0.0, 0.0, 1.0)), e - c)); // 손등 쪽의 반대
-  let nb = select(vec3f(0.0, 0.0, -1.0), normalize(vec3f(-0.75, 0.25, -0.62)), i == 0); let nd = normalize(nb - normalize(e - c) * dot(nb, normalize(e - c))); _ = up;
+  let nb = select(vec3f(0.0, 0.0, -1.0), normalize(vec3f(0.66, 0.25, -0.71)), i == 0); let nd = normalize(nb - normalize(e - c) * dot(nb, normalize(e - c))); _ = up;
   d = smin(d, length(h - b - nd * r * 0.32) - r * 0.80, 0.25); d = smin(d, length(h - c - nd * r * 0.25) - r * 0.74, 0.2);
   for (var k = 0; k < 2; k++) { let j = select(c, b, k == 0); let ax = normalize(e - a); let t = dot(h - j, ax); d += 0.022 * exp(-t * t * 26.0) * (0.5 + 0.5 * cos(t * 21.0)) * smoothstep(0.0, 0.3, dot(h - j, nd)); }
-  let nc = mix(c, e, 0.80) + nd * r * 0.60; let q = h - nc; let ax = normalize(e - c); let sx = normalize(cross(ax, nd)); let nl = vec3f(dot(q, sx), dot(q, ax), dot(q, nd)); let nail = sdBox(nl + vec3f(0.0, 0.0, 0.35 * nl.x * nl.x / r), vec3f(r * 0.60, r * 0.72, 0.075), 0.06); let dd = smax(d, -(abs(nail) - 0.018), 0.03); return vec2f(min(dd, nail), nail);
+  // 손톱은 살에 얹힌 얇은 판이다. 둘레를 가는 골로 파내면 그물의 한 칸(1.3mm)보다 가늘어 찢어진 구멍이 되므로, 모양은 살짝 도드라지게만 하고 테두리는 skin.wgsl이 y로 그린다
+  let q = h - mix(c, e, 0.80); let ax = normalize(e - c); let sx = normalize(cross(ax, nd)); let o = abs(vec2f(dot(q, sx), dot(q, ax))) - vec2f(r * 0.56, r * 0.68) + r * 0.34; let nail = max(length(max(o, vec2f(0.0))) + min(max(o.x, o.y), 0.0) - r * 0.34, -dot(q, nd)); return vec2f(d - 0.035 * smoothstep(0.08, -0.08, nail), nail);
 }
 fn handSDF(s: vec3f) -> vec2f {
   let h = handLocal(s); let k = 1.0 - 0.13 * prm[3].x; var d = sdEll(h - vec3f(-0.1, 5.2, 0.15), vec3f(4.1 * k, 5.3, 1.45)); d = smin(d, sdCone(h, vec3f(0.0, -1.5, 0.0), vec3f(0.0, 2.6, 0.0), 2.35 * k, 2.35 * k), 1.6); d = smin(d, sdEll(rotZ(h - vec3f(2.3, 3.4, 0.9), 0.5), vec3f(1.55, 2.9, 1.45)), 1.1); d = smin(d, sdEll(h - vec3f(-2.4, 4.0, 0.8), vec3f(1.45, 3.5, 1.25)), 1.0);
@@ -41,6 +42,13 @@ fn handSDF(s: vec3f) -> vec2f {
   var nail = 9.0; for (var i = 0; i < 5; i++) { let f = fingerSDF(h, i); d = smin(d, f.x, select(0.34, 0.9, i == 0) * smoothstep(1.4, 0.0, length(h - J[9 + i * 4].xyz) - J[9 + i * 4].w * 1.6) + 0.02); nail = min(nail, f.y); }
   let A = normalize(elbowJ() - wristJ()); d = smin(d, sdCone(s, wristJ() + A * 1.0, wristJ() + A * 9.0, 2.45 * k, 3.1 * k), 1.6); let bare = prm[4].y - 6.0; if (bare > 3.0) { d = smin(d, max(armSDF(s) + 0.15, dot(s - wristJ(), A) - bare - 9.0), 1.2); } // 걷어 올린 소매 밖으로 나온 팔뚝
   return vec2f(d, nail);
+}
+
+/** 손가락 끝이 트인 가죽 장갑. 가운데 마디에서 잘리고 잘린 단이 도톰하다. 4 짙은 가죽 */
+fn gloveSDF(s: vec3f) -> G {
+  let h = handLocal(s); let d = handSDF(s).x; var near = 99.0; var cut = -9.0;
+  for (var i = 0; i < 5; i++) { let a = J[9 + i * 4].xyz; let b = J[10 + i * 4].xyz; let c = J[11 + i * 4].xyz; let r = J[9 + i * 4].w; let f = min(sdCone(h, a, b, r, r), sdCone(h, b, c, r, r)); if (f < near) { near = f; let end = select(mix(b, c, 0.18), mix(b, c, 0.45), i == 0); cut = dot(h - end, normalize(c - b)); } }
+  if (sdEll(h - vec3f(-0.1, 5.2, 0.15), vec3f(4.1, 5.3, 1.45)) < near) { cut = -9.0; } /* 손바닥은 곁을 지나는 엄지 때문에 트이지 않는다 */ let A = normalize(elbowJ() - wristJ()); let hem = exp(-sq((cut + 0.16) / 0.13)); let knuckle = vnoise(h * 1.7 + 4.0) - 0.5; return G(max(d - 0.15 - 0.07 * hem - 0.05 * knuckle, max(cut, dot(s - wristJ(), A) - 5.5)), 4.0);
 }
 
 // ── 천의 주름 ───────────────────────────────────────────────────────────
@@ -76,8 +84,12 @@ fn tunicSDF(p: vec3f, s: vec3f, side: f32) -> G {
   let nc = p - vec3f(0.0, 148.0, -3.2); let e = (p.y - 145.0); let rad = length(vec2f(nc.x, nc.z * 0.98)) - (6.9 - e * 0.10 + 0.35 * crest(atan2(nc.x, nc.z) * 5.0 + e * 0.5) * 0.4); let slit = 0.25 + saturate((p.y - 139.0) * 0.12) * 1.35; var col = max(abs(rad) - 0.46, abs(p.y - 146.6 + (p.z + 3.0) * 0.17) - 3.2); if (p.z > 0.0) { col = smax(col, slit - s.x, 0.2); }
   let chest = max(max(torsoSDF(p, s) - 0.55 - 0.3 * crest(p.x * 1.2 + p.y * 0.2), p.y - 146.0 - (p.z + 3.0) * -0.30), max(128.0 - p.y, s.x - 7.5)); return gmin(g, G(min(col, chest), 1.0));
 }
+/** 갑옷(armor/knight.js)의 무릎판과 그 띠가 바지를 누르는 정도. 0..1. 부푼 채로 두면 주름이 판을 뚫고 나온다. */
+fn kneePress(s: vec3f) -> f32 {
+  let K = kneeJ(); let th = atan2(s.x - K.x, s.z - K.z); let plate = smoothstep(-0.30, 0.12, cos(th)) * smoothstep(37.0, 40.0, s.y) * smoothstep(60.0, 56.5, s.y); let strap = smoothstep(3.0, 1.3, abs(s.y - 50.8)); return prm[4].z * max(plate, strap);
+}
 fn trouserSDF(p: vec3f, s: vec3f, side: f32) -> G {
-  let top = prm[4].x; let bl = smoothstep(top + 16.0, top + 4.0, s.y) * 1.25 - smoothstep(top + 2.5, top - 1.5, s.y) * 1.6; var d = legSDF(s) - 0.75 - bl - legFold(p, s, side); d = smin(d, max(torsoSDF(p, s) - 0.7, p.y - 101.0), 3.0); d = max(d, top - 3.5 - s.y); return G(d, 2.0);
+  let top = prm[4].x; let bl = smoothstep(top + 16.0, top + 4.0, s.y) * 1.25 - smoothstep(top + 2.5, top - 1.5, s.y) * 1.6; let flat = 1.0 - 0.92 * kneePress(s); var d = legSDF(s) - 0.75 - min(bl, bl * flat) - legFold(p, s, side) * flat; d = smin(d, max(torsoSDF(p, s) - 0.7, p.y - 101.0), 3.0); d = max(d, top - 3.5 - s.y); return G(d, 2.0);
 }
 fn bootSDF(p: vec3f, s: vec3f, side: f32) -> G {
   let A = ankleJ(); let top = prm[4].x; let q0 = s - vec3f(A.x, 0.0, A.z); let q = rotY(q0, -0.10); // 발끝이 조금 벌어진다
@@ -85,6 +97,7 @@ fn bootSDF(p: vec3f, s: vec3f, side: f32) -> G {
   let ank = exp(-sq((s.y - 11.5) / 4.0)); let th = atan2(q.x, q.z); let nn = vnoise(vec3f(th, s.y * 0.2, side * 3.0 + 60.0)); var sh = legSDF(s) - 0.85 - 0.9 * smoothstep(18.0, 30.0, s.y); sh = max(sh, s.y - top); sh = smin(sh, max(sdCone(s, A, vec3f(A.x, 22.0, A.z), 4.7, 5.0), s.y - top), 2.0);
   var up = smin(foot, sh, 3.0) - crest(s.y * 1.15 + 1.0 * cos(th) + nn * 3.2) * 0.42 * ank - 0.12 * (vnoise(p * 0.35 + 70.0) - 0.5); let sole2d = smin(length((q.xz - vec2f(0.0, -2.9)) / vec2f(3.9, 4.9)) - 1.0, length((q.xz - vec2f(0.45, 12.0)) / vec2f(5.1, 8.6)) - 1.0, 0.5) * 3.9; let waist = sole2d; up = smax(up, 1.1 - s.y, 0.5);
   var sole = smax(waist - 0.28, abs(s.y - 0.95) - 0.55, 0.25); sole = min(sole, smax(max(length((q.xz - vec2f(0.0, -3.0)) / vec2f(3.75, 4.4)) * 3.75 - 3.75, q.z - 0.6), abs(s.y - 0.6) - 0.62, 0.2)); var g = gmin(G(up, 3.0), G(sole, 4.0));
+  if (prm[4].z > 0.5) { return g; } // 덮개와 띠를 갑옷(armor/knight.js)이 따로 빚는다
   let cuff = max(abs(legSDF(s) - 2.0 - 0.25 * nn) - 0.24, abs(s.y - top + 3.2) - 3.4 - 0.5 * cos(th)); g = gmin(g, G(cuff, 4.0)); // 접은 목
   let st = max(abs(smin(foot, sh, 3.0) - 0.36) - 0.30, abs(dot(s - vec3f(0.0, 12.6, 0.0), normalize(vec3f(0.0, 1.0, -0.28)))) - 1.05); g = gmin(g, G(st, 4.0)); let bk = q - vec3f(4.9, 12.6, 0.6); let ring = max(sdBox(bk, vec3f(0.25, 1.35, 1.15), 0.15), -sdBox(bk, vec3f(1.0, 0.85, 0.65), 0.1)); return gmin(g, G(ring, 5.0));
 }

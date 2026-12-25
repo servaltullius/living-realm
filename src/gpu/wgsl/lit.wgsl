@@ -130,12 +130,14 @@ fn triplanar(q: vec3f, n: vec3f, scale: f32, layer: u32, bump: f32) -> Tri {
   o.t.rough = tx.rough * w.x + ty.rough * w.y + tz.rough * w.z; o.t.ao = tx.ao * w.x + ty.ao * w.y + tz.ao * w.z;
   let d = vec3f(0.0, tx.n.y, tx.n.x) * w.x + vec3f(ty.n.x, 0.0, ty.n.y) * w.y + vec3f(tz.n.x, tz.n.y, 0.0) * w.z; o.n = normalize(n + d * bump); return o;
 }
-/** 텍스처 좌표의 기울기로 접선을 구해 노멀을 입힌다. */
-fn bumpUV(n: vec3f, p: vec3f, uv: vec2f, t: vec2f, bump: f32) -> vec3f {
-  let dp1 = dpdx(p); let dp2 = dpdy(p); let d1 = dpdx(uv); let d2 = dpdy(uv); let p2 = cross(dp2, n); let p1 = cross(n, dp1);
-  let T = p2 * d1.x + p1 * d2.x; let B = p2 * d1.y + p1 * d2.y; let inv = inverseSqrt(max(dot(T, T), dot(B, B)) + 1e-20);
+/** 텍스처 좌표의 기울기로 접선을 구해 노멀을 입힌다. t는 무늬의 u와 v가 커지는 쪽으로 기운 만큼이다. 화면의 y는 아래로 커지므로 det의 부호로 되돌리지 않으면 요철이 뒤집힌다. */
+fn bumpUV(n: vec3f, p: vec3f, uv: vec2f, t: vec2f, bump: f32) -> vec3f { return bumpGrad(n, dpdx(p), dpdy(p), dpdx(uv), dpdy(uv), t, bump); }
+/** 갈래마다 다른 무늬 자리를 쓸 때는 화소 사이의 차이를 미리 재어 넘긴다. */
+fn bumpGrad(n: vec3f, dp1: vec3f, dp2: vec3f, d1: vec2f, d2: vec2f, t: vec2f, bump: f32) -> vec3f {
+  let p2 = cross(dp2, n); let p1 = cross(n, dp1);
+  let T = p2 * d1.x + p1 * d2.x; let B = p2 * d1.y + p1 * d2.y; let inv = sign(dot(dp1, p2)) * inverseSqrt(max(dot(T, T), dot(B, B)) + 1e-20);
   return normalize(n + (T * inv * t.x + B * inv * t.y) * bump);
 }
 fn motion(cur: vec4f, prev: vec4f) -> vec2f { return (cur.xy / cur.w - prev.xy / prev.w) * vec2f(0.5, -0.5); }
-struct Pre { @location(0) normal: vec4f, @location(1) velocity: vec2f };
+struct Pre { @location(0) normal: vec4f /* w: 화소보다 가는 올이면 0 */, @location(1) velocity: vec2f };
 fn preOut(n: vec3f, cur: vec4f, prev: vec4f) -> Pre { var o: Pre; o.normal = vec4f(n * 0.5 + 0.5, 1.0); o.velocity = motion(cur, prev); return o; }

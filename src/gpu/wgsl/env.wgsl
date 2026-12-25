@@ -10,14 +10,16 @@ struct Sky { sunDir: vec4f, sunColor: vec4f, ground: vec4f, horizon: vec4f };
 @group(0) @binding(6) var<storage, read_write> sh: array<vec4f, 9>;
 @group(0) @binding(7) var<uniform> mip: vec4f;
 //!include skylook
+const THICKET = vec3f(0.0167, 0.0111, 0.0045); // 해를 마주한 숲과 집이 햇빛을 되비추는 비율. 가을 잎의 반사율 (0.15, 0.10, 0.04)을 PI로 나누고, 잎끼리 가리고 남는 0.35를 곱했다
 
 @compute @workgroup_size(8, 8) fn capture(@builtin(global_invocation_id) id: vec3u) {
   let d = octDecode((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(outTex)));
-  // 낮은 하늘은 나무와 집에 가려지므로 어두운 띠로 바꾼다. 해가 지는 쪽만 조금 트여 있다.
+  // 낮은 하늘은 나무와 집에 가려지므로 어두운 띠로 바꾼다. 해가 지는 쪽만 조금 트여 있고, 맞은쪽 띠는 햇빛을 받아 노랗다. 이 빛이 없으면 해를 등진 사람의 뒷모습이 푸르게 떠 보인다.
   let open = pow(saturate(dot(normalize(vec3f(d.x, 0.0, d.z) + 1e-5), normalize(vec3f(sky.sunDir.x, 0.0, sky.sunDir.z))) * 0.5 + 0.5), 6.0);
+  let faced = max(0.0, -dot(normalize(vec3f(d.x, 0.0, d.z) + 1e-5), sky.sunDir.xyz)); let band = sky.horizon.rgb + sky.sunColor.rgb * THICKET * faced;
   let up = skyFull(normalize(vec3f(d.x, max(d.y, 0.02), d.z))).rgb;
   let block = smoothstep(mix(0.34, 0.10, open), mix(0.05, -0.02, open), d.y);
-  var c = mix(min(up, vec3f(60.0)), sky.horizon.rgb, block * 0.86); c = mix(c, sky.ground.rgb, smoothstep(0.03, -0.12, d.y));
+  var c = mix(min(up, vec3f(60.0)), band, block * 0.86); c = mix(c, sky.ground.rgb, smoothstep(0.03, -0.12, d.y));
   textureStore(outTex, id.xy, vec4f(c, 1.0));
 }
 fn radical(i: u32) -> f32 { return f32(reverseBits(i)) * 2.3283064365386963e-10; }

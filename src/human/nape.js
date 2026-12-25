@@ -1,4 +1,4 @@
-// 등에 걸친 망토의 겉을 잰다. 긴 머리칼은 이 표를 보고 망토 속에 묻히지 않게 그 위에 얹힌다(hair.wgsl의 over).
+// 등에 걸친 망토의 겉을 잰다. 긴 머리칼은 이 표를 보고 망토 속에 묻히지 않게 그 위에 얹힌다(strand.wgsl의 over).
 const COLS = 23, ROWS = 27, CELL = 0.02, X0 = -0.22, Y0 = 1.12; // 가슴 뼈의 쉬는 자리 좌표(m)로 등 뒤에 세운 격자
 const LEAN = 0.9 * CELL, DIP = 1.3 * CELL; // 표는 이웃한 칸보다 위아래로 LEAN, 옆으로 DIP보다 더 몸 쪽으로 꺼지지 않는다. 그래서 머리칼이 깃을 비스듬히 타고 넘고, 깊은 주름은 건너뛴다
 const LIFT = 0.05, BARE = -0.13; // 그렇게 건너뛰어도 실제 망토에서 LIFT(m)보다 멀어지지 않는다. 끝이 없으면 뛰기 시작해 망토가 비스듬히 날릴 때 목덜미의 머리칼까지 멀리 끌려 나온다. 망토가 없는 칸은 등의 자리 BARE에서 센다
@@ -30,7 +30,7 @@ export function measure({ x, cols, rows }, m, out) {
   for (let k = 0; k < SPAN; k++) now[k] = Math.max(now[k], least[k]);
 }
 
-/** 표에서 가슴 좌표 (x, y)의 망토 겉을 읽는다. hair.wgsl의 capeAt과 같다. */
+/** 표에서 가슴 좌표 (x, y)의 망토 겉을 읽는다. strand.wgsl의 capeAt과 같다. */
 export function read(table, x, y, old = 0) {
   const gx = Math.min(COLS - 1.001, Math.max(0, (x - X0) / CELL)), gy = Math.min(ROWS - 1.001, Math.max(0, (y - Y0) / CELL)), i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j, k = HEAD + old * SPAN + j * COLS + i;
   return (table[k] * (1 - u) + table[k + 1] * u) * (1 - v) + (table[k + COLS] * (1 - u) + table[k + COLS + 1] * u) * v;

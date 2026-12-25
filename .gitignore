@@ -4,3 +4,9 @@ decisions.tsv
 
 # 사용자의 PC 구성과 취향이 적힌 대화 기록. 이 PC에만 둔다
 docs/handoff/
+
+# MetaHuman에서 꺼낸 얼굴 재료. 커서 이 PC에만 둔다. tools/face/build.py가 읽는다
+.face/
+
+# tools/face의 Python이 남기는 것
+__pycache__/

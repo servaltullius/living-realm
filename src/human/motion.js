@@ -4,8 +4,9 @@
 // 골반에서 그 발까지 다리를 맞춘다. 그래서 속도와 방향이 바뀌어도 발이 미끄러지지 않는다.
 // 계산은 캐릭터 단위 공간(세계 축과 나란하고 원점이 캐릭터 발밑, 키 1.8m 기준)에서 한다.
 import { add, sub, mul, mad, dot, cross, norm, lerp, clamp, saturate, smoothstep, damp, wrapAngle, quat, quatMul, quatRotate, quatX, quatY, quatZ, quatAxis, quatConj, quatSlerp, DEG, TAU } from '../core/math.js';
-import { BONE, REST, HAND_AXES, ARM_OUT, EYE } from './skeleton.js';
+import { BONE, REST, HAND_AXES, FINGERS, ARM_OUT, EYE } from './skeleton.js';
 import { Random } from '../core/random.js';
+import { Mood } from './mood.js';
 
 // ── 걸음 곡선 ───────────────────────────────────────────────────────────
 /** [자리, 값] 목록을 가속도까지 끊기지 않게 잇는다(3차 스플라인). m0, m1은 양 끝의 기울기다. */
@@ -103,10 +104,14 @@ const runWeight = (v) => smoothstep(1.95, 2.65, v);
 const above = (x, soft = 0.04) => (x + Math.sqrt(x * x + soft * soft) - soft) / 2;
 /** 윗몸이 골반에 견줘 팔 쪽으로 기운 각과 팔 뒤로 비틀린 각 가운데 팔이 바깥으로 되돌리는 몫. 더 키우면 팔을 뻗치고 걷는다 */
 const HANG = { tilt: 1.0, wrung: 0.4 };
+/** 칼집을 비켜 갈 때 손과 칼집 사이에 두는 틈(cm). 장갑의 두께를 넣은 값이다 */
+const SPARE = 1.0;
+/** 팔꿈치(0)에서 손목(1)까지 소매를 입은 팔의 굵기(cm) */
+const SLEEVE = (t) => 5 - 1.4 * t;
 
 const KAPPA = 0.045; // 사람의 눈동자는 보는 곳보다 조금 바깥을 향해 있다. 이것이 없으면 두 눈이 몰려 보인다
-/** style: 사람마다의 버릇. 모두 1 또는 0이 보통이다. loose: 윗몸이 걸음을 따라 움직이는 정도, warm: 눈가의 웃음 */
-const STYLE = { swing: 1, width: 1, toeOut: 7, stoop: 0, bob: 1, sway: 1, energy: 1, armOut: 9, curl: 1, loose: 1, warm: 0 };
+/** style: 사람마다의 버릇. 모두 1 또는 0이 보통이다. loose: 윗몸이 걸음을 따라 움직이는 정도, left: 걸을 때 왼팔을 흔드는 비율(칼을 찬 팔은 덜 흔든다), pump: 달릴 때 두 팔을 흔드는 비율(갑옷을 입은 어깨는 덜 돌아간다), warm: 눈가의 웃음, tuck: 턱을 당겨 고개를 숙이는 각(도) */
+const STYLE = { swing: 1, width: 1, toeOut: 7, stoop: 0, bob: 1, sway: 1, energy: 1, armOut: 9, left: 1, pump: 1, curl: 1, loose: 1, warm: 0, tuck: 0 };
 
 export class Motion {
   constructor(person, { seed = 1, ...style } = {}) {
@@ -115,11 +120,11 @@ export class Motion {
     this.feet = [1, -1].map((side) => ({ side, plant: null, yaw: 0, swing: null, pitch: 0, roll: 0, slope: [0, 1, 0], ankle: null }));
     this.drift = Object.fromEntries(['x', 'z', 'yaw', 'pitch', 'roll', 'armL', 'armR', 'head', 'nod'].map((k, i) => [k, new Drift(rng, 1.7 + (i % 4) * 0.55)]));
     this.s = Object.fromEntries(Object.entries({ height: 16, leanX: 7, leanZ: 7, yaw: 9, shift: 2.6, hx: 9, hy: 9, ex: 34, ey: 34, chest: 5, act: 7, sit: 4, gait: 15 }).map(([k, w]) => [k, new Spring(0, w)]));
-    this.weightSide = rng.next() < 0.5 ? 1 : -1; this.weightT = rng.range(3, 8); this.blinkT = rng.range(1, 4); this.blink = 0; this.cross = 0; this.glance = { t: 0, x: 0, y: 0 }; this.lastVel = [0, 0]; this.onStep = null; this.cycle = 0;
+    this.weightSide = rng.next() < 0.5 ? 1 : -1; this.weightT = rng.range(3, 8); this.blinkT = rng.range(1, 4); this.blink = 0; this.cross = 0; this.glance = { t: 0, x: 0, y: 0 }; this.lastVel = [0, 0]; this.onStep = null; this.cycle = 0; this.aside = quat();
   }
 
   /** 순간 이동했을 때 두 발을 새 자리에 놓는다. */
-  place(pos, yaw, ground) { this.heading = yaw; this.chair = null; this.s.sit.x = this.s.sit.v = 0; for (const f of this.feet) { f.swing = null; [f.plant, f.yaw] = this.home(f, pos, yaw, ground); f.pitch = 0; f.ankleW = add(f.plant, [0, ANKLE_H * this.person.scale, 0]); } this.moving = false; this.gait = 0; this.s.gait.x = this.s.gait.v = 0; this.lastVel = [0, 0]; }
+  place(pos, yaw, ground) { this.heading = yaw; this.chair = null; this.aside = quat(); this.s.sit.x = this.s.sit.v = 0; for (const f of this.feet) { f.swing = null; [f.plant, f.yaw] = this.home(f, pos, yaw, ground); f.pitch = 0; f.ankleW = add(f.plant, [0, ANKLE_H * this.person.scale, 0]); } this.moving = false; this.gait = 0; this.s.gait.x = this.s.gait.v = 0; this.lastVel = [0, 0]; }
 
   home(f, pos, yaw, ground) {
     const k = this.person.scale, lead = f.side === this.weightSide ? -0.02 : 0.045; const x = f.side * 0.108 * this.style.width, z = lead; const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -205,9 +210,9 @@ export class Motion {
     // 팔은 어깨에 매달려 아래로 늘어진다. 윗몸이 팔 쪽으로 기울거나 팔을 뒤로 빼며 비틀리면 몸통에 묶인 팔은 골반 속으로 들어가므로 그만큼 바깥으로 되돌린다.
     const inHips = quatMul(quatConj(pelvis), chest), upIn = quatRotate(inHips, [0, 1, 0]), foreIn = quatRotate(inHips, [0, 0, 1]), tilt = Math.atan2(upIn[0], upIn[1]), wrung = Math.atan2(foreIn[0], foreIn[2]);
     this.arms = [1, -1].map((sd, i) => {
-      const p = ph + i * Math.PI, sw = style.swing * lerp(amp, 1, run), a = -Math.cos(p - 0.10), u = (this.phase + i * 0.5 + REAR) % 1, pump = (k) => PUMP[k](u); const nn = i ? n.armR : n.armL;
+      const p = ph + i * Math.PI, sw = style.swing * lerp(amp * (sd > 0 ? style.left : 1), style.pump, run), a = -Math.cos(p - 0.10), u = (this.phase + i * 0.5 + REAR) % 1, pump = (k) => PUMP[k](u); const nn = i ? n.armR : n.armL;
       const flex = lerp(1.5 + nn * 2.2, lerp(1 + 19 * a * sw, -10 + (pump('flex') + 10) * sw, run), g) * DEG, elbow = lerp(15 + nn * 3, lerp(17 + 13 * (0.5 + 0.5 * Math.sin(p - 1.9)) * sw + 5 * a, pump('elbow'), run), g) * DEG;
-      const out = lerp(style.armOut + 1.5, style.armOut + pump('out') * run, g) * DEG + HANG.tilt * above(sd * tilt) + HANG.wrung * above(sd * wrung), twist = lerp(4, lerp(6, pump('turn'), run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, -2.5 * DEG, run) * g);
+      const out = lerp(style.armOut + 1.5, style.armOut + pump('out') * style.pump * run, g) * DEG + HANG.tilt * above(sd * tilt) + HANG.wrung * above(sd * wrung), twist = lerp(4, lerp(6, pump('turn'), run), g) * DEG; const lift = (br * brA * 0.5 + lerp(0, -2.5 * DEG, run) * g);
       const drop = Math.sin(ph + 0.35) * sd * 2.4 * (style.loose - 1) * DEG * g * (1 - run); return { side: sd, flex, elbow, out, twist, lift: lift - drop, wrist: lerp(4, lerp(6 - 5 * a, 2, run), g) * DEG, curl: lerp(20 * style.curl, lerp(23 * style.curl, 52, run), g) * DEG, hand: null };
     });
     c.act?.(this, Q, c, dt);
@@ -217,7 +222,7 @@ export class Motion {
     const L = pose.local; const set = (name, q, parent) => { L[BONE[name]] = parent ? quatMul(quatConj(parent), q) : q; };
     set('hips', Q.hips); set('spine', Q.spine, Q.hips); set('chest', Q.chest, Q.spine); set('neck', Q.neck, Q.chest); set('head', Q.head, Q.neck);
     for (const S of ['L', 'R']) { set(`thigh${S}`, Q[`thigh${S}`], Q.hips); set(`shin${S}`, Q[`shin${S}`], Q[`thigh${S}`]); set(`foot${S}`, Q[`foot${S}`], Q[`shin${S}`]); set(`toe${S}`, Q[`toe${S}`], Q[`foot${S}`]); }
-    this.face(dt, c); person.position = c.pos;
+    this.spare(Q, hip, dt); this.face(dt, c); person.position = c.pos;
   }
 
   /**
@@ -277,9 +282,19 @@ export class Motion {
     const { s, glance } = this; let yaw, pitch, far = 8; const head = [c.pos[0] + hip[0] * k, c.pos[1] + (hip[1] + 0.72) * k, c.pos[2] + hip[2] * k];
     if (c.lookAt) { const d = sub(c.lookAt, head); yaw = wrapAngle(Math.atan2(d[0], d[2]) - R); pitch = -Math.atan2(d[1], Math.hypot(d[0], d[2])); if (Math.abs(yaw) > 1.75) { yaw = 0; pitch = 0; } far = Math.max(0.4, Math.hypot(...d)); }
     else { glance.t -= dt; if (glance.t < 0) { const big = this.rng.next() < lerp(0.55, 0.22, g); glance.t = this.rng.range(big ? 1.4 : 2.2, big ? 3.4 : 6); glance.x = big ? this.rng.range(-0.75, 0.75) : this.rng.bell() * 0.12; glance.y = big ? this.rng.range(-0.10, 0.14) : 0.05 + this.rng.bell() * 0.05; } yaw = glance.x + clamp(this.turn * 0.22, -0.55, 0.55); pitch = glance.y + g * 0.03; }
-    yaw = clamp(yaw, -1.2, 1.2); pitch = clamp(pitch, -0.5, 0.55); s.hy.step(yaw * 0.82 + n.yaw * 0.03, dt, 6.5); s.hx.step(pitch * 0.75 + n.nod * 0.014, dt, 6.5); s.ey.step(clamp(yaw - s.hy.x, -0.55, 0.55), dt); s.ex.step(clamp(pitch - s.hx.x, -0.3, 0.3), dt); this.cross = lerp(this.cross, Math.atan((EYE[0] * 0.01 * k) / far), damp(0.06, dt)); return s.hy.x; // 가까운 것을 볼 때는 두 눈이 모인다
+    yaw = clamp(yaw, -1.2, 1.2); pitch = clamp(pitch, -0.5, 0.55); s.hy.step(yaw * 0.82 + n.yaw * 0.03, dt, 6.5); s.hx.step(pitch * 0.75 + this.style.tuck * DEG + n.nod * 0.014, dt, 6.5); s.ey.step(clamp(yaw - s.hy.x, -0.55, 0.55), dt); s.ex.step(clamp(pitch - s.hx.x, -0.3, 0.3), dt); this.far = far; this.cross = lerp(this.cross, Math.atan((EYE[0] * 0.01 * k) / far), damp(0.06, dt)); return s.hy.x; // 가까운 것을 볼 때는 두 눈이 모인다
   }
 
+  /** 늘어뜨린 왼손과 팔뚝이 허리에 찬 칼집을 뚫지 않도록, 팔을 어깨에서 통째로 조금 돌려 칼집의 겉을 따라 비켜 가게 한다. 지난 장의 답에서 이어 풀어야 칼집의 앞과 바깥 사이를 건너뛰지 않는다. */
+  spare(Q, hip, dt) {
+    const { pose, person } = this, sheath = person.wear?.riders.find((r) => r.bone === BONE.sheath), free = 1 - (this.arms[0].hand ? this.arms[0].weight ?? 1 : 0); if (!sheath || free <= 0) return;
+    pose.solve(); const home = quatConj(Q.hips), local = (p) => add(quatRotate(home, sub(p, hip)), REST[BONE.hips]).map((v) => v * 100), root = local(pose.worldP[BONE.armL]), axes = [[0, 0, 1], [-1, 0, 0]].map((v) => quatRotate(home, quatRotate(Q.chest, v))), pts = [];
+    FINGERS.forEach((f, i) => { for (let j = 0; j < 3; j++) { const b = BONE[`f${i}${j}L`], from = pose.worldP[b], way = [0, 1, 2].map((k) => (f.pts[j + 1][0] - f.pts[j][0]) * HAND_AXES[0][k] + (f.pts[j + 1][1] - f.pts[j][1]) * HAND_AXES[1][k] + (f.pts[j + 1][2] - f.pts[j][2]) * HAND_AXES[2][k]); for (const t of [0, 0.5, 1]) pts.push([sub(local(add(from, quatRotate(pose.worldQ[b], mul(way, t / 100)))), root), f.r + SPARE]); } });
+    const elbow = pose.worldP[BONE.foreL], wrist = pose.worldP[BONE.handL]; for (const t of [0.4, 0.6, 0.8, 1]) pts.push([sub(local(mad(elbow, sub(wrist, elbow), t)), root), SLEEVE(t)]);
+    let turn = quatSlerp(this.aside, quat(), 1 - Math.exp(-dt / 0.10)); const short = (q, [p, r]) => r - sheath.gap(add(root, quatRotate(q, p))), near = pts.filter((p) => short(turn, p) > -2), need = (q) => near.reduce((most, p) => Math.max(most, short(q, p)), -2); // 가까운 점 가운데 가장 깊이 든 것이 모자란 길이
+    for (let n = 0; n < 4; n++) { const deep = need(turn), now = above(deep, 0.6); if (now < 0.05) break; const slope = axes.map((v) => (need(quatMul(quatAxis(v, 0.01), turn)) - deep) / 0.01), steep = slope[0] ** 2 + slope[1] ** 2; if (steep < 25) break; for (let k = 0; k < 2; k++) turn = quatMul(quatAxis(axes[k], (-slope[k] * now * 0.7) / steep), turn); }
+    this.aside = turn; const at = quatMul(Q.hips, quatSlerp(quat(), turn, free)), clav = pose.worldQ[BONE.clavL], world = quatMul(at, quatConj(Q.hips)); pose.local[BONE.armL] = quatMul(quatConj(clav), quatMul(world, quatMul(clav, pose.local[BONE.armL])));
+  }
   /** 팔 하나. hand가 있으면 손을 그 자리(단위 공간)로 보내고, 없으면 각도로 늘어뜨린다. */
   arm(a, Q, hip) {
     const L = a.side > 0, S = L ? 'L' : 'R', mq = L ? (q) => q : mirrorQ, m = L ? (x) => x : mirrorV; const pose = this.pose.local; const chest = Q.chest;
@@ -297,8 +312,15 @@ export class Motion {
 
   /** 눈동자, 눈꺼풀, 턱. */
   face(dt, c) {
+    if (this.person.likeness) { this.portrait(dt, c); return; }
     const L = this.pose.local, { s } = this, { warm } = this.style; this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = this.rng.next() < 0.15 ? 0.25 : this.rng.range(2.2, 6.2); this.blink = 1; } if (this.blink > 0) this.blink = Math.max(0, this.blink - dt / 0.17); const b = this.blink > 0 ? Math.sin(Math.PI * Math.pow(this.blink, 0.7)) : 0;
     for (const [S, side] of [['L', 1], ['R', -1]]) { L[BONE[`eye${S}`]] = quatMul(quatY(s.ey.x - side * (this.cross - KAPPA)), quatX(s.ex.x)); L[BONE[`lidUp${S}`]] = quatX(lerp(clamp(s.ex.x * 0.75, -0.12, 0.3) + 0.040 * warm, 0.50, b)); L[BONE[`lidLo${S}`]] = quatX(lerp(clamp(s.ex.x * 0.25, -0.05, 0.1) - 0.035 * warm, -0.14, b)); }
     L[BONE.jaw] = quatX(this.talk ?? 0);
+  }
+  /** 구워 둔 얼굴은 눈동자만 뼈로 돌리고 나머지는 표정으로 움직인다. */
+  portrait(dt, c) {
+    const { likeness } = this.person, { s, pose: { local: L } } = this, near = !!c.lookAt && this.far < 3.2, mood = (this.mood ??= new Mood(this.rng.fork(5), likeness.meta.gaze, { warm: this.style.warm })), [dx, dy] = mood.saccade(dt, near), yaw = s.ey.x + dx, pitch = s.ex.x + dy, dip = 0.07 * Math.max(mood.out.blinkL ?? 0, mood.out.blinkR ?? 0); // 깜빡일 때는 눈알도 조금 아래로 돈다. 가만히 두면 반쯤 감긴 틈으로 흰자만 보여 눈이 뒤집힌 듯하다
+    for (const [S, side] of [['L', 1], ['R', -1]]) L[BONE[`eye${S}`]] = quatMul(quatY(yaw - side * (this.cross - KAPPA)), quatX(pitch + dip));
+    const out = mood.step(dt, { yaw, pitch, effort: this.effort, breath: this.breath, talk: this.talk ?? 0, near }); likeness.express(likeness.names.map((n) => out[n]));
   }
 }

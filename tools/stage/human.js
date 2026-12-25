@@ -1,35 +1,46 @@
 // 사람을 가까이 보는 무대.
 //   ?show=human&who=HERO&parts=head,hair&grain=1      who: HERO 또는 smith, farmer 같은 주민
+//   &look={"hair":{"tip":[0.1,0.05,0.03]}}               생김새의 일부를 바꿔 본다
 // __lr.does({ carry: 'basket' }) 로 몸짓을 시킨다. 할 수 있는 것은 act.js의 set과 같다.
+// __lr.face({ blinkL: 1, smileL: 0.4 }) 로 구워 둔 얼굴의 표정을 정한다. 이름은 tools/face/build.py에 있다.
 // __lr.views('이름', ['front','quarter', ...]) 가 각도마다 한 장씩 찍는다.
 import { MeshBuilder } from '/src/gpu/mesh.js';
 import { MAT } from '/src/gpu/materials.js';
-import { norm, sub } from '/src/core/math.js';
+import { norm, sub, quatMul, quatX, quatY } from '/src/core/math.js';
 import { Extractor } from '/src/human/extract.js';
 import { Person } from '/src/human/person.js';
+import { lidsFor } from '/src/human/mood.js';
 import { BONE } from '/src/human/skeleton.js';
 import { Motion } from '/src/human/motion.js';
 import { Act } from '/src/human/act.js';
 import { Gear } from '/src/human/gear.js';
 import * as LOOKS from '/src/human/looks.js';
 
-export const families = ['static', 'skin', 'eye', 'hair', 'garment', 'cloth'];
+export const families = ['static', 'skin', 'eye', 'face', 'gaze', 'hair', 'brow', 'garment', 'cloth', 'plate', 'tabard'];
 const q = new URLSearchParams(location.search);
 const F = [0, 1.655, 0.04];
+// 카메라가 48cm 안으로 들어오면 게임이 몸을 성기게 비운다(frame.wgsl의 tooNear). 얼굴도 그보다 물러나 찍는다. 얼굴 전체는 1.9m에서 좁은 시야각으로 찍는다. 다가가 찍으면 코와 턱이 부풀어 보인다.
+// quarter와 side는 시안이 얼굴을 본 각도(25도와 77도)다. tools/face/hero_sheet.json의 found에서 왔다
 const VIEWS = {
-  front: [[0, 1.67, 1.15], F, 0.34], quarter: [[0.62, 1.68, 0.98], F, 0.34], side: [[1.15, 1.67, 0.05], F, 0.34], back: [[-0.5, 1.72, -1.0], F, 0.36], quarterR: [[-0.62, 1.66, 0.98], F, 0.34],
-  ear: [[0.62, 1.70, 0.06], [0.07, 1.675, 0.0], 0.24], nose: [[0.28, 1.65, 0.50], [0.0, 1.645, 0.09], 0.24], eye: [[0.10, 1.69, 0.52], [0.032, 1.683, 0.08], 0.20], mouth: [[0.12, 1.62, 0.5], [0.0, 1.605, 0.08], 0.24], bust: [[0.45, 1.62, 1.9], [0, 1.45, 0], 0.5],
+  front: [[0, 1.68, 1.93], F, 0.205], quarter: [[0.811, 1.68, 1.747], F, 0.205], side: [[1.84, 1.68, 0.472], F, 0.205], back: [[-0.5, 1.72, -1.0], F, 0.36], quarterR: [[-1.02, 1.66, 1.62], F, 0.205],
+  ear: [[0.686, 1.703, 0.067], [0.07, 1.675, 0.0], 0.215], nose: [[0.35, 1.651, 0.602], [0.0, 1.645, 0.09], 0.193], eye: [[0.127, 1.693, 0.693], [0.032, 1.683, 0.08], 0.144], mouth: [[0.17, 1.626, 0.676], [0.0, 1.605, 0.08], 0.17], bust: [[0.45, 1.62, 1.9], [0, 1.45, 0], 0.5],
   body: [[1.3, 1.35, 3.6], [0, 0.93, 0], 0.60], bodyBack: [[-1.4, 1.5, -3.5], [0, 0.93, 0], 0.60], bodySide: [[3.7, 1.3, 0.2], [0, 0.93, 0], 0.60], legs: [[0.7, 0.8, 1.7], [0, 0.38, 0], 0.60], hand: [[0.75, 1.1, 0.62], [0.55, 0.97, 0.03], 0.42], torso: [[0.4, 1.35, 1.7], [0, 1.18, 0], 0.55],
 };
 export async function show(world, scene, lr) {
   const ground = new MeshBuilder(); ground.use(MAT.dirt).quad([-40, 0, 40], [40, 0, 40], [40, 0, -40], [-40, 0, -40]); scene.drawables.add(ground.build(world));
-  const look = structuredClone(LOOKS[q.get('who') ?? 'HERO'] ?? LOOKS.FOLK[q.get('who')]); const coarse = Number(q.get('grain') ?? 1); look.grain = Object.fromEntries(['face', 'hands', 'cloth'].map((k) => [k, (look.grain?.[k] ?? 1) * coarse]));
+  const look = structuredClone(LOOKS[q.get('who') ?? 'HERO'] ?? LOOKS.FOLK[q.get('who')]); for (const [k, v] of Object.entries(JSON.parse(q.get('look') ?? '{}'))) look[k] = typeof v === 'object' && !Array.isArray(v) ? { ...look[k], ...v } : v; const coarse = Number(q.get('grain') ?? 1); look.grain = Object.fromEntries(['face', 'hands', 'cloth'].map((k) => [k, (look.grain?.[k] ?? 1) * coarse]));
   const ex = await Extractor.create(world.gpu); const t = performance.now();
   const p = await Person.create(world, ex, look, { only: q.get('parts')?.split(',') }); lr.personMs = Math.round(performance.now() - t);
-  p.update(0, null); p.drawables.forEach((d) => scene.drawables.add(d)); lr.person = p;
+  // 게임에서 서서 앞을 볼 때의 고개다(motion.js의 look과 neck). 뼈의 기본자세로 찍으면 턱이 들려 이마가 뒤로 눕고 턱뼈가 각져, 게임과 다른 얼굴이 찍힌다
+  const nod = look.motion?.tuck ? (look.motion.tuck * Math.PI) / 180 + 0.05 * 0.75 : 0, neck = 0.55 * 0.10 + 0.45 * nod;
+  if (nod) { p.pose.local[BONE.neck] = quatX(neck); p.pose.local[BONE.head] = quatX(nod - neck); } p.update(0, null); p.drawables.forEach((d) => scene.drawables.add(d)); lr.person = p;
+  lr.face = (values) => { // 눈길 표정은 눈꺼풀만 움직이므로 눈알도 그만큼 돌린다
+    const l = p.likeness, v = (n) => values[n] ?? 0, g = l.meta.gaze, down = v('lookDown') * g.lookDown - v('lookUp') * g.lookUp - nod, lids = lidsFor(g, down), free = 1 - Math.max(v('blinkL'), v('blinkR')), turn = quatMul(quatY(v('lookLeft') * g.lookLeft - v('lookRight') * g.lookRight), quatX(down)); p.pose.local[BONE.eyeL] = p.pose.local[BONE.eyeR] = turn; l.express(l.names.map((n) => (n in lids ? lids[n] * free : v(n)))); p.update(0, null); l.settle();
+  };
+  if (nod && p.likeness) lr.face({}); // 고개를 숙여도 눈은 앞을 본다. parts로 얼굴을 빼고 열 수도 있다
   lr.views = async (name, list, w = 720, h = 720, frames = 26) => {
     lr.size(w, h); const out = [];
-    for (const v of list) { let [from, to, fov] = VIEWS[v]; const k0 = p.scale; from = [from[0], from[1] * k0, from[2]]; to = [to[0], to[1] * k0, to[2]]; if (v === 'hand') { to = p.pose.worldP[BONE.handL].map((x, k) => x - [0, 0.07, 0][k]); from = [to[0] + 0.42, to[1] + 0.12, to[2] + 0.45]; } const near = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]) < 1.4; scene.focus = near ? { center: [0, 1.6, 0], radius: 0.42 } : { center: [0, 1.0, 0], radius: 1.35 }; if (v === 'hand') scene.focus = { center: to, radius: 0.4 }; lr.look(from, to, fov); out.push(await lr.shot(`${name}_${v}.png`, frames)); }
+    for (const v of list) { let [from, to, fov] = VIEWS[v]; const k0 = p.scale; from = [from[0], from[1] * k0, from[2]]; to = [to[0], to[1] * k0, to[2]]; if (v === 'hand') { to = p.pose.worldP[BONE.handL].map((x, k) => x - [0, 0.07, 0][k]); from = [to[0] + 0.42, to[1] + 0.12, to[2] + 0.45]; } const near = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]) * fov < 0.5; scene.focus = near ? { center: [0, 1.6, 0], radius: 0.42 } : { center: [0, 1.0, 0], radius: 1.35 }; if (v === 'hand') scene.focus = { center: to, radius: 0.4 }; lr.look(from, to, fov); out.push(await lr.shot(`${name}_${v}.png`, frames)); }
     return { ms: lr.personMs, tri: p.triangles, last: out.at(-1), all: out.map((o) => o.gpuMs) };
   };
   // 움직임. go(계획, 초)는 그만큼 먼저 움직여 두고, film(이름, 장수, 간격, 각도)은 따라가며 여러 장을 찍는다.

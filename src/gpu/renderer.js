@@ -428,7 +428,7 @@ export class Renderer {
       pass.end();
     }
     this.lampShadows.forEach(({ light, m }, i) => {
-      const d = this.frameData; const keep = d.slice(0, 16); d.set(m, 0);
+      const d = this.frameData; const keep = d.slice(0, 160); d.set(m, 0); d[147] = -1; light.pos.forEach((x, k) => { d[151 + k * 4] = x; }); // 등불의 그림자라는 표시와 등불의 자리
       gpu.queue.writeBuffer(this.shadowFrame[4 + i], 0, d); d.set(keep, 0);
       const pl = frustumPlanes(m);
       const list = inRange.filter((q) => q.castShadow && !FAMILIES[q.family].transparent && !q.noLampShadow

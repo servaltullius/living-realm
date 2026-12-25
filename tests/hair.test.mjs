@@ -1,17 +1,17 @@
-// 긴 머리칼이 망토 속에 묻히지 않고 그 위에 얹히는지 본다. 망토를 실제로 펄럭이게 하고, 등의 머리칼이 있을 만한 자리를 셰이더(hair.wgsl의 over)와 같은 셈으로 밀어 본다.
+// 긴 머리칼이 망토 속에 묻히지 않고 그 위에 얹히는지 본다. 망토를 실제로 펄럭이게 하고, 등의 머리칼이 있을 만한 자리를 셰이더(strand.wgsl의 over)와 같은 셈으로 밀어 본다.
 //   node --test tests/hair.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Person } from '../src/human/person.js';
 import { Wear } from '../src/human/wear.js';
 import { Motion } from '../src/human/motion.js';
-import { HERO } from '../src/human/looks.js';
+import { NOWHERE, TRAVELLER } from './dressed.mjs';
 import { RUN } from '../src/game/player.js';
 import { BONE } from '../src/human/skeleton.js';
 import { blank, keep, measure, read } from '../src/human/nape.js';
 import { Random } from '../src/core/random.js';
 
-const fake = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : fake), apply: () => fake, construct: () => fake, set: () => true }), flat = () => 0;
+const flat = () => 0;
 const air = { wind: (x, y, z, w) => { w[0] = 0.7; w[1] = 0; w[2] = -0.6; }, floor: flat };
 
 /** 가슴 좌표의 (x, y)에서 망토의 가장 바깥 z. 표를 거치지 않고 삼각형을 하나씩 본다. */
@@ -22,7 +22,7 @@ function outside({ x: X, cols, rows }, m, x, y) {
 }
 
 test('서 있거나 걷거나 뛰어도 등의 머리칼이 망토 속에 묻히지 않는다', () => {
-  const person = new Person({ gpu: fake, renderer: fake }, HERO), motion = new Motion(person, HERO.motion), pos = [0, 0, 0], R = new Random(4); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); motion.place(pos, 0, flat); const cloak = person.wear.sheets.at(-1).cloth, table = blank(); let v = 0;
+  const person = new Person(NOWHERE, TRAVELLER), motion = new Motion(person, TRAVELLER.motion), pos = [0, 0, 0], R = new Random(4); person.wear = new Wear(person, TRAVELLER.cloth, TRAVELLER.wear.slots); motion.place(pos, 0, flat); const cloak = person.wear.sheets.at(-1).cloth, table = blank(); let v = 0;
   for (const [name, pace] of [['서기', 0], ['걷기', 1.35], ['달리기', RUN], ['멈추기', 0]]) {
     let sunk = 0, buried = 0, n = 0, lifted = 0;
     for (let i = 0; i < 150; i++) {

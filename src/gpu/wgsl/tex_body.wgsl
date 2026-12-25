@@ -21,4 +21,8 @@ fn knit(uv: vec2f) -> T { // 손뜨개. 한 변 16cm
   let n = vec2f(24.0, 32.0); let p = uv * n; let c = floor(p); let f = fract(p); let x = abs(f.x - 0.5) * 2.0; let y = fract(f.y + x * 0.62); let st = sin(y * 3.14159); let side = 1.0 - pow(abs(x - 0.5) * 2.0, 2.6); let fib = pn(uv, vec2f(400.0, 300.0), 6.0); let h = saturate(st * side + (fib - 0.5) * 0.3);
   var t: T; t.h = h; t.albedo = vec3f(0.36) * (0.62 + 0.42 * h) * (0.88 + 0.24 * hash21(pmod(c, n))); t.rough = 0.96; t.ao = mix(0.4, 1.0, h); return t;
 }
-fn evalBody(l: u32, uv: vec2f) -> T { switch (l) { case 0u: { return wool(uv); } case 1u: { return linen(uv); } case 2u: { return leather(uv); } case 3u: { return iron(uv); } default: { return knit(uv); } } }
+fn mail(uv: vec2f) -> T { // 고리 넷이 하나를 무는 사슬. 한 변 9cm. 높이가 0인 곳은 고리 사이로 보이는 어둠이다
+  let n = vec2f(12.0, 24.0); let p = uv * n; let row = floor(p.y); var h = 0.0; var id = 0.0; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let r = row + f32(j); let odd = fract(r * 0.5) * 2.0; let c = vec2f(floor(p.x - odd * 0.5) + f32(i) + 0.5 + odd * 0.5, r + 0.5); let q = (p - c) * vec2f(1.0, 0.5); let d = length(q); let k = (d - 0.40) / 0.135; if (abs(k) >= 1.0) { continue; } let z = sqrt(1.0 - k * k) * 0.42 + (q.y * select(-1.0, 1.0, odd > 0.5) + 0.4) * 0.72; if (z > h) { h = z; id = hash21(pmod(c, n) + 3.0); } } }
+  var t: T; t.h = saturate(h); let on = step(0.001, h); t.albedo = mix(vec3f(0.012), vec3f(0.36, 0.355, 0.35) * (0.72 + 0.5 * id), on); t.rough = 0.45; t.ao = mix(0.25, 0.55 + 0.45 * saturate(h * 1.2), on); return t;
+}
+fn evalBody(l: u32, uv: vec2f) -> T { switch (l) { case 0u: { return wool(uv); } case 1u: { return linen(uv); } case 2u: { return leather(uv); } case 3u: { return iron(uv); } case 5u: { return mail(uv); } default: { return knit(uv); } } }

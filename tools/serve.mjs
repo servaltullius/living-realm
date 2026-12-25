@@ -29,10 +29,12 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.wgsl': 'text/plain; charset=utf-8',
+  '.webp': 'image/webp',
+  '.bin': 'application/octet-stream',
 };
 
 /** 게임에 필요한 폴더만 내보낸다. */
-const PUBLIC = [/^\/index\.html$/, /^\/src\//, ...(DEV ? [/^\/tools\/stage\//] : [])];
+const PUBLIC = [/^\/index\.html$/, /^\/src\//, /^\/assets\//, ...(DEV ? [/^\/tools\/stage\//] : [])];
 
 /** 열려 있는 게임 창. 창마다 연결 하나를 붙들고 있다가 닫히면 끊긴다. */
 const windows = new Set(); let closing = null, until = 0;
@@ -59,11 +61,13 @@ function openWindow() {
   }
 }
 
+let job = null; // tools/shoot.mjs가 맡긴 촬영 일감
 async function answer(req, res) {
   const url = new URL(req.url, home());
   let pathname = decodeURIComponent(url.pathname);
   if (closing) closeAfter(pathname === '/__hello' ? WARMUP : LINGER); // 새 창이 게임을 받는 동안에는 끄지 않는다
   if (pathname === '/__hello') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(ID); return; }
+  if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) { res.writeHead(403).end('다른 곳에서 온 요청이다'); return; } // 맡긴 일감은 촬영 페이지가 그대로 돌린다. 다른 웹페이지가 코드를 넣지 못하게 한다
   if (DEV && req.method === 'POST' && pathname === '/__shot') {
     const name = (url.searchParams.get('name') ?? 'shot').replace(/[^\w.-]/g, '_');
     const parts = [];
@@ -72,6 +76,10 @@ async function answer(req, res) {
     await writeFile(path.join(ROOT, '.shots', name), Buffer.concat(parts));
     res.writeHead(200).end(name);
     return;
+  }
+  if (DEV && pathname === '/__job') {
+    if (req.method === 'POST') { const parts = []; for await (const chunk of req) parts.push(chunk); job = Buffer.concat(parts); res.writeHead(200).end(); return; }
+    if (!job) { res.writeHead(204).end(); return; } res.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' }).end(job); return;
   }
   if (pathname === '/__window') { hold(req, res); return; }
   if (pathname === '/') pathname = '/index.html';

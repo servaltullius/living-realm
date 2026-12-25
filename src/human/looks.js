@@ -1,16 +1,18 @@
 // 사람들의 생김새와 옷차림.
 import { wearColors } from './person.js';
 
-/** 주인공. 스물대여섯의 여행자 */
+const WINE = [0.066, 0.007, 0.021], NAVY = [0.026, 0.045, 0.110], HIDE = [0.056, 0.033, 0.024], DARK_HIDE = [0.040, 0.024, 0.018], THREAD = [0.36, 0.235, 0.095];
+/** 주인공. 은발의 여기사. 옷 색은 갑옷의 천(armor)과 자락(cloth)이 함께 쓴다. */
 export const HERO = {
-  scale: 0.945,
-  shape: { faceWidth: 0.975, faceLength: 0.91, nose: 0.72, jaw: 0.94, brow: 0.0, cheek: 0.58, lips: 1.06, eyeOpen: 0.89, age: 0, ears: 0.82, noseBridge: 0.30, chin: 0.26, smile: 0.32, feminine: 1, weight: -0.10, muscle: 0.15, bootTop: 38, cuff: 9, hood: 0 },
-  skin: { tone: [0.585, 0.378, 0.280], rough: 0.50, red: 0.80, grime: 0.03, lip: 0.8, eye: [0.060, 0.092, 0.070], pupil: 0.25 },
-  hair: { style: 'flowing', count: 27000, seed: 21, root: [0.040, 0.020, 0.0115], tip: [0.115, 0.055, 0.027], grey: 0, curl: 0.22, wave: 0.62, points: 24, width: 0.00016 },
-  face: { beard: 0, beardLength: [0, 0], stubble: 0, brow: 520, browLift: -0.10, browTilt: 0.24, browThick: 0.72, lash: 1.6, color: [0.052, 0.028, 0.017], tip: [0.062, 0.034, 0.021] },
-  wear: wearColors({ outer: [0.40, 0.355, 0.285], outerCloth: 'linen', trousers: [0.075, 0.066, 0.060], leather: [0.125, 0.060, 0.034], leatherDark: [0.066, 0.038, 0.026], linen: [0.62, 0.57, 0.48], cloak: [0.170, 0.034, 0.030], extra: [0.088, 0.078, 0.072], metal: [0.62, 0.47, 0.27], mud: [0.35, 0.5] }),
-  cloth: { cloak: { length: 1.06, width: 1.32, weight: 1.5, trim: [0.110, 0.075, 0.034] }, skirt: { length: 0.52, flare: 2.05, cols: 60, rows: 14, stiff: 0.3, slot: 7, trim: [0.110, 0.075, 0.034] } },
-  motion: { sway: 1.40, width: 0.72, armOut: 14, toeOut: 5, swing: 1.05, loose: 1.7, energy: 1.8, warm: 1 },
+  scale: 0.945, headSize: 1.08, likeness: 'assets/hero',
+  shape: { faceWidth: 0.975, faceLength: 0.91, nose: 0.72, jaw: 0.94, brow: 0.0, cheek: 0.58, lips: 1.06, eyeOpen: 0.89, age: 0, ears: 0.82, noseBridge: 0.30, chin: 0.26, smile: 0.32, feminine: 1, weight: -0.10, muscle: 0.15, bootTop: 42, cuff: 9, hood: 0 },
+  skin: { tone: [0.520, 0.272, 0.192], rough: 0.50, red: 0.5, grime: 0.03, eye: [1, 1, 1], pupil: 0.22 },
+  hair: { style: 'flowing', root: [0.685, 0.637, 0.577], tip: [0.81, 0.765, 0.705], grey: 0, wide: 1.7, flow: 1.7 },
+  face: { stubble: 0, color: [0.100, 0.063, 0.041], tip: [0.135, 0.087, 0.057], browWide: 1.5, lash: [0.014, 0.010, 0.008], lashWide: 2.1 },
+  armor: { wine: WINE, navy: NAVY, cord: THREAD, leather: HIDE, strap: DARK_HIDE, mud: 0.2 },
+  wear: wearColors({ outer: WINE, trousers: [0.022, 0.021, 0.020], leather: HIDE, leatherDark: DARK_HIDE, mud: [0.30, 0.35] }),
+  cloth: { skirt: { length: 0.348, waist: 1.02, flare: 1.36, deep: 0.35, gap: 1.5, cols: 60, rows: 14, stiff: 0.4, weight: 0.8, trim: [0.20, 0.130, 0.062], trimWidth: 0.010, cut: { side: NAVY, front: [0.112, 0.150, 0.046, 0.06], back: [0.088, 0.165, 0.022, 0.36], rise: 0.074, mail: 0.265, thread: THREAD } } },
+  motion: { sway: 0.95, width: 0.82, armOut: 20, toeOut: 5, swing: 1.05, left: 0.45, pump: 0.72, loose: 1.0, energy: 1.8, warm: 1, tuck: 3.2 },
 };
 
 // ── 마을 사람들 ─────────────────────────────────────────────────────────

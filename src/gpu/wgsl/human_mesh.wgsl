@@ -29,6 +29,7 @@ fn field(p: vec3f, part: u32) -> G {
     case 4u: { return gearSDF(p, s, side); }
     case 5u: { return bootSDF(p, s, side); }
     case 6u: { return cowlSDF(p, s, side); }
+    case 8u: { return gloveSDF(s); }
     default: { return hatSDF(p - HEAD_AT); }
   }
 }
@@ -66,7 +67,7 @@ fn corner(i: u32) -> vec3f { return vec3f(f32(((i + 3u) >> 1u) & 1u), f32((i >> 
     let cv = lidCurve(s.x); let eyeIn = smoothstep(EYE.x - 1.62, EYE.x - 1.0, s.x) * smoothstep(EYE.x + 1.66, EYE.x + 1.18, s.x) * step(EYE.z - 0.6, s.z); let lash = eyeIn * max(exp(-sq((c.y - cv.x - 0.085) / 0.125)), (0.18 + 0.12 * g) * exp(-sq((c.y - cv.y + 0.03) / 0.07))) * mix(0.35, 0.95, g); // 속눈썹이 심긴 자리의 짙은 선
     o.a = vec4f(saturate(red), lip, saturate(beard), saturate(scalp)); o.b = vec4f(saturate(th / 2.4), saturate(shade * (1.0 - 0.78 * g)), saturate(oil * (1.0 - 0.35 * g)), select(saturate(lash), saturate(0.5 + (c.y - seam) / 1.2), c.y < -3.0));
   } else if (part == 1u) { let s = vec3f(abs(p.x), p.yz); let h = handLocal(s); let hd = handSDF(s); var kn = 0.0; for (var i = 0; i < 5; i++) { for (var k = 0; k < 3; k++) { kn = max(kn, exp(-sq(length(h - J[9 + i * 4 + k].xyz) / 0.95))); } kn = max(kn, 0.8 * exp(-sq(length(h - J[12 + i * 4].xyz) / 0.9))); }
-    o.a = vec4f(kn * 0.8, smoothstep(0.02, -0.02, hd.y), 0.0, 0.0); o.b = vec4f(saturate(th / 2.4), 0.0, 0.1, 0.0);
+    o.a = vec4f(kn * 0.8, saturate(0.5 - hd.y * 2.0), 0.0, 0.0); o.b = vec4f(saturate(th / 2.4), 0.0, 0.1, 0.0);
   } else { let wear = saturate(0.5 + 2.2 * (edge.x - 0.5)); let cav = saturate(0.5 - 0.45 * (edge.y + edge.z)); o.a = vec4f(f.m / 255.0, wear, cav, 0.0); }
   outv[id.x] = o;
 }

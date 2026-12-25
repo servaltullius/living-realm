@@ -39,15 +39,18 @@ fn alike(q: vec2i, z: f32, wn: vec3f) -> f32 { let zz = viewDepth(textureLoad(de
 }
 /** 가까운 그림자: 해 쪽으로 짧게 더듬는다. 눈꺼풀, 콧날, 옷 주름처럼 작은 것의 그림자를 채운다. */
 @compute @workgroup_size(8, 8) fn sun(@builtin(global_invocation_id) id: vec3u) {
-  let px = vec2i(id.xy); if (any(vec2f(px) >= frame.res.xy)) { return; } var cs = 1.0; let wn = normalize(textureLoad(normalTex, px, 0).xyz * 2.0 - 1.0);
+  let px = vec2i(id.xy); if (any(vec2f(px) >= frame.res.xy)) { return; } var cs = 1.0; let mine = textureLoad(normalTex, px, 0); let wn = normalize(mine.xyz * 2.0 - 1.0);
   if (textureLoad(depthTex, px, 0) > 0.0 && dot(wn, frame.sunDir.xyz) > -0.1) {
     let p = posAt(px); let n = normalize((frame.view * vec4f(wn, 0.0)).xyz); let ls = normalize((frame.view * vec4f(frame.sunDir.xyz, 0.0)).xyz); let noise = ign(vec2f(px));
     let L = clamp(0.03 * -p.z, 0.035, 0.6); let o = p + n * (0.0012 * -p.z); let K = 14; let t = frame.camFwd.w; let asp = frame.res.x * frame.res.w;
     for (var i = 0; i < K; i++) {
       let q = o + ls * L * pow((f32(i) + noise) / f32(K), 1.4); if (q.z > -0.02) { break; }
       let ndc = vec2f(q.x / (-q.z * t * asp), q.y / (-q.z * t)) + frame.jitter.xy; if (any(abs(ndc) > vec2f(1.0))) { break; }
-      let zz = -viewDepth(textureLoad(depthTex, vec2i((ndc * vec2f(0.5, -0.5) + 0.5) * frame.res.xy), 0)); let dz = zz - q.z;
-      if (dz > 0.0006 * -q.z && dz < min(L * 0.7, 0.012 * max(1.0, -q.z))) { cs = 0.0; break; } // 앞의 물건은 두께를 모르므로 얇게 친다. 두껍게 치면 짚 한 올이 넓은 그늘을 만든다
+      let at = vec2i((ndc * vec2f(0.5, -0.5) + 0.5) * frame.res.xy); let zz = -viewDepth(textureLoad(depthTex, at, 0)); let dz = zz - q.z;
+      if (dz > 0.0006 * -q.z && dz < min(L * 0.7, 0.012 * max(1.0, -q.z))) {
+        if (mine.w > 0.5 && textureLoad(normalTex, at, 0).w < 0.5) { continue; } // 화소보다 가는 머리카락까지 이 두께로 치면 볼과 목에 격자와 점이 찍힌다. 머리칼이 살과 옷에 드리우는 그늘은 그림자 지도가 맡는다
+        cs = 0.0; break;
+      } // 앞의 물건은 두께를 모르므로 얇게 친다. 두껍게 치면 짚 한 올이 넓은 그늘을 만든다
     }
   }
   textureStore(outTex, px, vec4f(cs, 0.0, 0.0, 1.0));

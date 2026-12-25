@@ -4,7 +4,7 @@ import { paintBuildLayers } from './build_paint.js';
 const SIZE = 1024;
 /** 무늬 층 번호와 결의 깊이(slope). 0..7 몸에 걸치는 것(tex_body), 8..19 건물과 물건(tex_build), 20..31 땅과 나무(tex_nature). */
 export const LAYER = {
-  wool: { id: 0, slope: 3.2 }, linen: { id: 1, slope: 2.4 }, leather: { id: 2, slope: 2.6 }, iron: { id: 3, slope: 5 }, knit: { id: 4, slope: 5 },
+  wool: { id: 0, slope: 3.2 }, linen: { id: 1, slope: 2.4 }, leather: { id: 2, slope: 2.6 }, iron: { id: 3, slope: 5 }, knit: { id: 4, slope: 5 }, mail: { id: 5, slope: 9 },
   // 건물과 물건
   plaster: { id: 8, slope: 6 }, timber: { id: 9, slope: 9 }, planks: { id: 10, slope: 7 }, shingle: { id: 11, slope: 7 }, thatch: { id: 12, slope: 7 }, masonry: { id: 13, slope: 12 }, slab: { id: 14, slope: 5 }, glass: { id: 15, slope: 1.5 }, rope: { id: 16, slope: 8 },
   endgrain: { id: 17, slope: 5 }, board: { id: 18, slope: 7.5 }, thatchEnd: { id: 19, slope: 7 },

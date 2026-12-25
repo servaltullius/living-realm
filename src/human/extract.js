@@ -1,22 +1,23 @@
 // 거리 함수(human_*.wgsl)에서 삼각형 그물을 뽑는다. 표본 재기는 그래픽 카드가, 잇기는 CPU가 한다.
+import { GRID, measured, sampled } from './field.js';
 import { jointTable, skinWeights, HEAD_AT } from './skeleton.js';
 
-export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7 };
+export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7, gloves: 8 };
 const N = 25, C = N - 1;       // 덩어리 하나의 표본 수와 칸 수
 const BATCH = 400;
 const REFINE_STEPS = 34;       // human_mesh.wgsl의 refine이 한 점에서 재는 횟수
 // 부위마다 찾아볼 상자(cm)
 const BOUNDS = {
   0: [[-14, 134, -16], [14, 182, 14]], 1: [[-50, 64, -14], [50, 102, 20]], 2: [[-46, 78, -20], [46, 156, 18]], 3: [[-22, 28, -20], [22, 104, 20]],
-  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]],
+  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]], 8: [[-50, 64, -14], [50, 102, 20]],
 };
 
 /** 한 사람의 생김새. human_head.wgsl의 prm과 짝이다. */
 export function packShape(s) {
-  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, skirt: 0, ...s };
+  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, plainBoots: 0, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, skirt: 0, ...s };
   return new Float32Array([
     d.faceWidth, d.faceLength, d.nose, d.jaw, d.brow, d.cheek, d.lips, d.eyeOpen, d.age, d.ears, d.noseBridge, d.chin,
-    d.feminine, d.weight, d.muscle, d.smile, d.bootTop, d.cuff, 0, 0,
+    d.feminine, d.weight, d.muscle, d.smile, d.bootTop, d.cuff, d.plainBoots, 0,
     d.vest, d.bracers, d.knife, d.hood, d.hat, d.skirt, 0, 0,
   ]);
 }
@@ -102,16 +103,10 @@ export class Extractor {
     return { part, count, data: out, indices: idx.slice(0, used) };
   }
 
-  /** 머리 둘레의 거리를 격자로 재어 둔다. 머리칼이 살과 옷(parts)을 파고들지 않게 하는 데 쓴다. 자리는 머리 기준 cm다. */
+  /** 머리 둘레에서 살과 옷(parts)의 겉면까지의 거리를 재어 둔다. */
   async around(parts, shape) {
-    const lo = [-19, -42, -27], h = 0.7, dim = [55, 84, 62], n = dim[0] * dim[1] * dim[2]; const at = HEAD_AT.map((x) => x * 100), src = new Float32Array(n * 4); const prm = packShape(shape); let i = 0;
-    for (let z = 0; z < dim[2]; z++) for (let y = 0; y < dim[1]; y++) for (let x = 0; x < dim[0]; x++, i += 4) { src[i] = at[0] + lo[0] + x * h; src[i + 1] = at[1] + lo[1] + y * h; src[i + 2] = at[2] + lo[2] + z * h; }
-    const all = await Promise.all(parts.map((p) => this.run(this.coarse, p, h, prm, src, n, n * 4, [Math.ceil(n / 64)], false))); const f = all[0]; for (const g of all.slice(1)) for (let k = 0; k < n; k++) if (g[k] < f[k]) f[k] = g[k];
-    const d = (p) => {
-      let o = 0; const t = [0, 0, 0]; for (let k = 2; k >= 0; k--) { const x = Math.min(dim[k] - 1.001, Math.max(0, (p[k] - lo[k]) / h)), q = Math.floor(x); t[k] = x - q; o = o * dim[k] + q; }
-      const X = 1, Y = dim[0], Z = dim[0] * dim[1]; const e = (b) => f[b] + (f[b + X] - f[b]) * t[0]; const a = e(o) + (e(o + Y) - e(o)) * t[1], b = e(o + Z) + (e(o + Z + Y) - e(o + Z)) * t[1]; return a + (b - a) * t[2];
-    };
-    const w = 0.3; return { d, n: (p) => { const g = [d([p[0] + w, p[1], p[2]]) - d([p[0] - w, p[1], p[2]]), d([p[0], p[1] + w, p[2]]) - d([p[0], p[1] - w, p[2]]), d([p[0], p[1], p[2] + w]) - d([p[0], p[1], p[2] - w])]; const l = Math.hypot(...g) || 1; return [g[0] / l, g[1] / l, g[2] / l]; } };
+    const at = HEAD_AT.map((x) => x * 100), prm = packShape(shape), src = []; measured((p) => { src.push(at[0] + p[0], at[1] + p[1], at[2] + p[2], 0); return 0; }); const n = src.length / 4, points = new Float32Array(src);
+    const [f, ...rest] = await Promise.all(parts.map((p) => this.run(this.coarse, p, GRID.cell, prm, points, n, n * 4, [Math.ceil(n / 64)], false))); for (const g of rest) for (let k = 0; k < n; k++) if (g[k] < f[k]) f[k] = g[k]; return sampled(f);
   }
 
   /** 그물에 뼈 비중을 붙여 꼭짓점 버퍼로 만든다. filter(m)로 재질 번호를 골라 담을 수 있다. */

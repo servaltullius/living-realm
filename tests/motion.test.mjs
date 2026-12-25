@@ -69,6 +69,15 @@ test('달리는 자세가 실제로 달리는 사람의 범위 가까이에 든�
   assert.ok(land.hipBack > 0, '발이 닿을 때 그쪽 골반이 뒤로 돌아가 있지 않다');
 });
 
+test('걷는 동안 머리가 좌우로 크게 휘둘리지 않는다', () => { // 사람의 머리는 골반과 가슴보다 덜 움직인다
+  const person = { pose: new Pose(), scale: HERO.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...HERO.motion }), H = 120, x = [], wide = []; let z = 0, last = 0;
+  for (let i = 0; i < H * 14; i++) {
+    z += 1.45 / H; motion.update(1 / H, { pos: [0, 0, z], vel: [0, 1.45], yaw: 0, ground: flat }); person.pose.solve(); if (i < H * 3) { last = motion.phase; continue; }
+    if (motion.phase < last - 0.5) { if (x.length > H * 0.5) { const slope = (x.at(-1) - x[0]) / x.length, d = x.map((v, k) => v - slope * k); wide.push((Math.max(...d) - Math.min(...d)) * 100 * HERO.scale); } x.length = 0; } last = motion.phase; x.push(person.pose.worldP[BONE.head][0]);
+  }
+  assert.ok(wide.length > 5, `본 걸음이 모자란다(${wide.length})`); within('한 걸음 주기에 머리가 오가는 폭(cm)', wide.reduce((a, b) => a + b) / wide.length, 2, 7.5);
+});
+
 for (const v of [RUN * 0.6, 3.4, RUN]) test(`초속 ${v.toFixed(1)}m로 달릴 때 무릎이 튀지 않고 두 팔이 엇갈리며 윗몸이 선다`, () => {
   const { most, least, jolt, when } = runForm(HERO, v), gap = Math.abs(when(most('arm')) - when(most('armR'))) * 100; within('무릎이 한 장에 꺾인 정도', jolt, 0, 9); within('두 팔이 앞에 오는 때의 차이(주기의 %)', gap, 45, 55);
   for (const k of ['arm', 'armR']) within(k === 'arm' ? '왼팔을 흔드는 폭' : '오른팔을 흔드는 폭', most(k)[k] - least(k)[k], 55, 100); within('가슴이 앞으로 기운 각', most('lean').lean, 3, 14);

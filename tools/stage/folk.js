@@ -7,7 +7,7 @@ import { Extractor } from '/src/human/extract.js';
 import { FOLK } from '/src/human/looks.js';
 import { Folk } from '/src/game/folk.js';
 
-export const families = ['static', 'skin', 'eye', 'hair', 'garment', 'cloth'];
+export const families = ['static', 'skin', 'eye', 'face', 'gaze', 'hair', 'brow', 'garment', 'cloth'];
 const VIEWS = { face: [[0.28, 1.60, 0.92], [0, 1.56, 0], 0.34], body: [[0.9, 1.35, 3.1], [0, 0.92, 0], 0.62], back: [[-1.0, 1.5, -3.0], [0, 0.92, 0], 0.62], side: [[3.1, 1.3, 0.3], [0, 0.92, 0.1], 0.62] };
 export async function show(world, scene, lr) {
   const ground = new MeshBuilder(); ground.use(MAT.dirt).quad([-40, 0, 40], [40, 0, 40], [40, 0, -40], [-40, 0, -40]); const who = new URLSearchParams(location.search).get('who')?.split(',') ?? Object.keys(FOLK);

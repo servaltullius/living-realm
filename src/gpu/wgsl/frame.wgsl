@@ -6,7 +6,7 @@ struct Frame {
   view: mat4x4f,
   invViewProj: mat4x4f,
   cascade: array<mat4x4f, 4>,
-  cascadeInfo: array<vec4f, 4>, // x 반지름(m), y 한 칸 크기(m), z 깊이 범위(m). 그림자를 그릴 때는 [0].w가 그 지도의 한 칸 크기다
+  cascadeInfo: array<vec4f, 4>, // x 반지름(m), y 한 칸 크기(m), z 깊이 범위(m). 그림자를 그릴 때는 [0].w가 그 지도의 한 칸 크기다. 등불의 그림자에서는 [0].w가 음수이고 [1..3].w가 등불의 자리다
   camPos: vec4f,           // w 시간(초)
   camFwd: vec4f,           // w tan(세로 시야각 / 2)
   sunDir: vec4f,           // 해를 향하는 방향. w 이전 시간

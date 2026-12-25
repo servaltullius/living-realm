@@ -4,6 +4,8 @@ import { Cloth, Body, Shell } from '../sim/cloth.js';
 import { LAYER } from '../gpu/materials.js';
 import { BONE, REST } from './skeleton.js';
 import { riders } from './belt.js';
+import { bodyOf } from './body.js';
+import { engraving, sewn } from './armor/suit.js';
 import { add, mul, sub, norm, lerp, wrapAngle } from '../core/math.js';
 
 const WAKE = 0.62; // 몸이 지나가며 함께 끌고 가는 공기의 비율. 등 뒤의 천은 그만큼 바람을 덜 받는다. 끌려온 공기는 그 자리에 불던 바람도 밀어낸다
@@ -13,15 +15,9 @@ const J = (n) => REST[BONE[n]];
 const catmull = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 const along = (a, b, l) => add(b, mul(norm(sub(b, a)), l));
 
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-const ellipsoid = (p, c, r) => { const q = p.map((v, i) => v - c[i]), a = Math.hypot(...q.map((v, i) => v / r[i])), b = Math.hypot(...q.map((v, i) => v / (r[i] * r[i]))); return a < 1e-4 ? -Math.min(...r) : a * (a - 1) / b; };
-/** 허리띠 높이의 몸통까지 거리(cm). human_body.wgsl의 torsoSDF에서 허리와 엉덩이만 옮겼다. 그쪽 치수를 바꾸면 여기도 바꾼다. */
-function waistSDF(p, { feminine: g = 0, weight: f = 0, muscle: m = 0.5 }) {
-  const d = smin(ellipsoid(p, [0, 107.5, 0.4 + f * 1.8], [13.8 - 2.4 * g + f * 3.2, 14, 10 - 1.4 * g + f * 4.6]), ellipsoid(p, [0, 95.5, -0.4], [16 + g + f * 1.6, 10.5, 11 + f * 1.5]), 6); return smin(d, ellipsoid([Math.abs(p[0]), p[1], p[2]], [7.2, 92, -5.5], [8.2, 8.6, 7.2]), 4) - m * 0.4;
-}
 /** 허리띠 아랫단 바로 안쪽, 몸통에서 gap(cm)만큼 떨어진 자리(m). a는 앞에서 왼쪽으로 돈 각이다. */
 function waistline(shape, a, gap) {
-  const at = (r) => { const z = -0.8 + r * Math.cos(a); return [r * Math.sin(a), 99.6 + 0.08 * z, z]; }; let lo = 0, hi = 45; for (let i = 0; i < 24; i++) { const r = (lo + hi) / 2; if (waistSDF(at(r), shape) < gap) lo = r; else hi = r; } return at(lo).map((v) => v / 100);
+  const at = (r) => { const z = -0.8 + r * Math.cos(a); return [r * Math.sin(a), 99.6 + 0.08 * z, z]; }; const { torso } = bodyOf(shape); let lo = 0, hi = 45; for (let i = 0; i < 24; i++) { const r = (lo + hi) / 2; if (torso(at(r)) < gap) lo = r; else hi = r; } return at(lo).map((v) => v / 100);
 }
 
 /** 옷을 입은 몸의 캡슐. [뼈, 끝점, 끝점, 반지름, 반지름] 쉬는 자세의 m. over는 치마 위에 걸치는 망토가 더 비켜야 하는 두께다. 무릎부터 장화 목까지는 바지와 장화가 뒤로 불룩해 따로 굵게 둔다(human_body.wgsl의 trouserSDF와 bootSDF). */
@@ -41,17 +37,17 @@ function cloakPlan(o, shape) {
   const side = (i) => 1 - (2 * i) / (cols - 1); const pin = (i) => { const t = side(i), k = Math.abs(t) * (LINE.length - 1), n = Math.min(LINE.length - 2, Math.floor(k)), f = k - n; const at = (q) => { const P = (m) => (m < 0 ? (q ? LINE[-m][q] : -LINE[-m][0]) : LINE[Math.min(m, LINE.length - 1)][q]); return catmull(P(n - 1), P(n), P(n + 1), P(n + 2), f); }; return { bone: BONE.chest, p: [at(0) * wide * Math.sign(t), at(1), at(2)] }; };
   return { cols, rows, length: o.length, width: (t) => lerp(0.40, o.width ?? 1.42, Math.pow(t, 0.9)), stiff: 5, weight: o.weight ?? 0.8, folds: true, facing: true, spread: (t) => lerp(0.34, o.spread ?? 0.62, t), thick: 0.0022, trimWidth: 0.030, fuzz: 0.9, ledge: 0.10, pin, out: (i) => { const t = side(i); return [t * 0.9, 0, -1.1 + 0.5 * t * t]; } };
 }
-/** 치마: 허리띠 밑에서 허리를 한 바퀴 두른다. pleats는 허리에 잡은 주름의 수이고, 주름마다 안팎으로 접혀 아래로 이어진다. */
+/** 치마: 허리띠 밑에서 허리를 한 바퀴 두른다. pleats는 허리에 잡은 주름의 수이고, 주름마다 안팎으로 접혀 아래로 이어진다. deep은 주름의 깊이, gap은 허리에서 뜬 거리(cm)다. */
 function skirtPlan(o, shape) {
-  const cols = o.cols ?? 40, rows = o.rows ?? 10; const f = shape.weight ?? 0, at = (i) => (-i / cols) * Math.PI * 2, n = o.pleats ?? Math.round(cols / 5), fold = (i) => Math.cos((i / cols) * n * Math.PI * 2 + 0.7 * Math.sin((i / cols) * Math.PI * 6));
-  return { cols, rows, wrap: true, length: o.length, width: (t) => lerp(1.10 + f * 0.17, (o.flare ?? 1.55) + f * 0.17, t), stiff: o.stiff ?? 0.35, weight: o.weight ?? 0.62, thick: 0.0016, trimWidth: 0.020, fuzz: 0.8, ledge: 0.04, pin: (i) => ({ bone: BONE.hips, p: waistline(shape, at(i), 2.3 + 0.25 * fold(i)) }), out: (i) => { const w = 0.35 + 0.30 * fold(i); return [Math.sin(at(i)) * w, 0, Math.cos(at(i)) * w]; } };
+  const cols = o.cols ?? 40, rows = o.rows ?? 10, deep = o.deep ?? 1; const f = shape.weight ?? 0, at = (i) => (-i / cols) * Math.PI * 2, n = o.pleats ?? Math.round(cols / 5), fold = (i) => Math.cos((i / cols) * n * Math.PI * 2 + 0.7 * Math.sin((i / cols) * Math.PI * 6));
+  return { cols, rows, wrap: true, length: o.length, width: (t) => lerp((o.waist ?? 1.10) + f * 0.17, (o.flare ?? 1.55) + f * 0.17, t), stiff: o.stiff ?? 0.35, weight: o.weight ?? 0.62, thick: 0.0016, trimWidth: o.trimWidth ?? 0.020, fuzz: 0.8, ledge: 0.04, pin: (i) => ({ bone: BONE.hips, p: waistline(shape, at(i), (o.gap ?? 2.3) + 0.25 * deep * fold(i)) }), out: (i) => { const w = 0.35 + 0.30 * deep * fold(i); return [Math.sin(at(i)) * w, 0, Math.cos(at(i)) * w]; } };
 }
 
 export class Wear {
   constructor(person, plan, slots) {
     this.person = person; this.sheets = []; this.fresh = true; this.drag = [0, 0, 0];
     if (plan.skirt) this.sheets.push(this.make(skirtPlan(plan.skirt, person.look.shape), plan.skirt.slot ?? 0, plan.skirt, slots, 0)); if (plan.cloak) this.sheets.push(this.make(cloakPlan(plan.cloak, person.look.shape), plan.cloak.slot ?? 6, plan.cloak, slots, plan.skirt ? 0.026 : 0.008));
-    this.shell = this.sheets.length > 1 ? new Shell() : null; this.drawables = this.sheets.map((s) => s.drawable); this.riders = plan.skirt ? riders(person.look.shape, BONE) : [];
+    this.shell = this.sheets.length > 1 ? new Shell() : null; this.drawables = this.sheets.map((s) => s.drawable); this.riders = plan.skirt ? riders(person.look, BONE) : [];
   }
   make(p, slot, o, slots, over) {
     const { caps, solid } = capsules(this.person.look.shape, over, this.person.look.habit !== 'back'), body = new Body(caps.length, solid);
@@ -60,7 +56,10 @@ export class Wear {
     const W = (p.wrap ? p.cols : p.cols - 1) * SMOOTH + 1, H = (p.rows - 1) * SMOOTH + 1, one = W * H; const idx = []; const quad = (a, b, c, d) => idx.push(a, b, c, a, c, d);
     for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) { const a = y * W + x; quad(a, a + W, a + W + 1, a + 1); quad(one + a, one + a + 1, one + a + W + 1, one + a + W); }
     for (let x = 0; x < W - 1; x++) { const a = (H - 1) * W + x; quad(a, one + a, one + a + 1, a + 1); } if (!p.wrap) for (let y = 0; y < H - 1; y++) for (const x of [0, W - 1]) { const a = y * W + x; quad(a, a + W, one + a + W, one + a); }
-    const drawable = new Drawable({ family: 'cloth', vertex: [], index: gpu.index(new Uint32Array(idx), 'cloth'), indexCount: idx.length, group: renderer.group('cloth', { 0: dots, 1: gpu.uniform(new Uint8Array(info), 'weave') }), radius: 1.6, label: 'cloth' });
+    const family = o.cut ? 'tabard' : 'cloth', entries = { 0: dots, 1: gpu.uniform(new Uint8Array(info), 'weave') }; if (o.cut) { // 트인 자락 안에 받쳐 입은 사슬 한 겹을 더한다
+      const { side, front, back, rise, mail, thread } = o.cut; entries[2] = gpu.uniform(new Float32Array([...side, m[3], ...front, ...back, rise, mail, 0.011, 100 / 9, ...thread, 0, ...sewn(), 0, 0, 0, 0]), 'cut'); entries[3] = engraving(this.person.world, this.person.down).createView(); for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) { const a = 2 * one + y * W + x; quad(a, a + W, a + W + 1, a + 1); }
+    }
+    const drawable = new Drawable({ family, vertex: [], index: gpu.index(new Uint32Array(idx), 'cloth'), indexCount: idx.length, group: renderer.group(family, entries), radius: 1.6, label: 'cloth' });
     return { cloth, caps, body, dots, drawable, ledge: p.ledge, wrap: p.wrap, pins: Array.from({ length: p.cols }, (_, i) => p.pin(i)), out: p.out, data: new Float32Array(n * 8) };
   }
   /** 뼈 bone에 붙은 쉬는 자세의 점이 지금 있는 자리. */
@@ -77,7 +76,7 @@ export class Wear {
     this.step(dt, { wind, floor: air.floor }); for (const s of this.sheets) this.send(s); this.hang(dt);
   }
   /** 허리에 찬 것을 치마 위에 얹는다. dt가 없으면 지난번 자리를 그대로 쓴다. */
-  hang(dt = 0) { const M = this.person.pose.matrices, h = BONE.hips * 12; for (const r of this.riders) { if (dt > 0) r.fit(dt, this.sheets[0].cloth, M.subarray(h, h + 12)); r.place(M); } }
+  hang(dt = 0) { const M = this.person.pose.matrices, h = BONE.hips * 12; for (const r of this.riders) { if (dt > 0) { const m = M.subarray(h, h + 12); r.sway(dt, m); r.fit(dt, this.sheets[0].cloth, m); } r.place(M); } }
   rest() { for (const { data, cloth, dots } of this.sheets) { const half = cloth.count * 4; data.copyWithin(half, 0, half); this.person.world.gpu.queue.writeBuffer(dots, 0, data); } }
   /** 치마를 먼저 움직이고, 망토는 그 치마 바깥에 머물게 한다. */
   step(dt, { wind, floor }) { const [inner, outer] = this.sheets; inner.cloth.step(dt, inner.body, wind, floor); if (outer) { this.shell.fit(inner.cloth); outer.cloth.step(dt, outer.body, wind, floor, this.shell); } }
