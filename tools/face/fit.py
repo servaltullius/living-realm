@@ -9,7 +9,7 @@
   skull   스캔한 머리통의 위와 뒤를 줄이는 비
   picture 그림 파일, 자리를 잰 때의 너비(화소), 1cm의 화소 수
   views   그림마다 얼굴이 돌아간 각(도)과 얼굴이 놓인 자리의 어림, 자리 0이 놓인 화소(origin)
-  lines   그림마다 이름과 선. 끝의 L은 그 사람의 왼쪽(앞에서 볼 때 화면 오른쪽), R은 오른쪽이다
+  lines   그림마다 이름과 선. jaw는 바깥선이 아니라 목 앞에 보이는 턱뼈의 가장자리다. 끝의 L은 그 사람의 왼쪽(앞에서 볼 때 화면 오른쪽), R은 오른쪽이다
   at      그림마다 이름과 점
   brows   앞 그림에서 잰 눈썹의 아랫선(low)과 윗선(high). 얼굴 위의 자리로 옮겨 사람 파일의 style.line에 적는다"""
 import argparse
@@ -26,7 +26,7 @@ from sheet import Camera, written
 # 그림에서 잰 선과 점을 얼마나 믿는지(cm). 작을수록 꼭 맞춘다
 TRUST = {
     "upper": 0.02, "lower": 0.02, "rim": 0.03, "crease": 0.035, "brow": 0.15, "nostril": 0.04, "seam": 0.025, "lipTop": 0.025, "lipLow": 0.03, "fold": 0.06,
-    "outline": 0.05, "chin": 0.05, "jaw": 0.08, "noseEdge": 0.04, "profile": 0.02, "under": 0.08, "helix": 0.06, "helixIn": 0.10, "tragus": 0.12, "antitragus": 0.12,
+    "outline": 0.05, "chin": 0.05, "jaw": 0.08, "noseEdge": 0.04, "profile": 0.02, "under": 0.04, "helix": 0.06, "helixIn": 0.10, "tragus": 0.12, "antitragus": 0.12,
     "eye": 0.03, "corner": 0.03, "nook": 0.03, "tail": 0.03, "ala": 0.05, "alaTop": 0.15, "alaLow": 0.05, "column": 0.05, "tip": 0.12, "cupid": 0.03, "peak": 0.03, "lipLowM": 0.05, "lobe": 0.10, "notch": 0.12,
 }
 LOOSE = {"front": 1.0, "quarter": 1.6, "side": 1.8}  # 세 그림은 서로 꼭 맞지 않는다. 앞모습을 가장 믿는다
@@ -34,6 +34,7 @@ OUTER = {"outline", "chin", "jaw", "noseEdge", "profile", "under"}  # 살의 끝
 GUESS = np.r_[np.radians([4, 4, 3]), 0.04, 4, 4]  # 카메라의 어림(돌아간 각, 올려본 각, 기운 각, 배율, 자리)이 틀려도 되는 크기
 AGREE, BEND = 0.6, 0.002  # 이웃한 구역이 어긋나도 되는 크기(cm)와, 실제 얼굴끼리의 차이보다 심하게 휘는 것을 막는 세기. 풀면 경계에 금이 간다
 EVEN, FIRM = 0.06, 0.10  # 좌우가 달라도 되는 크기와 목이 움직여도 되는 크기(cm)
+NAPE = (4.5, -0.3), (7, 1.0), (10.5, 7.6)  # 눈에서 이만큼 아래(cm)에서는 z가 이보다 작으면 턱이 아니라 목이다
 FLIP = np.array([-1.0, 1, 1])
 SPILL = 0.10, 0.05  # 눈썹 가장자리의 올은 성겨 살에 묻힌다. 윤곽을 아래위로 그만큼(cm) 넓혀야 그림의 굵기로 보인다
 
@@ -54,7 +55,7 @@ class Face:
         self.calm = rig.pose(who.get("rest", {}))[head.name] * self.size
         self.basis = model.basis("head") * np.float32(self.size)
         self.points, self.empty = self.unfold(skin.points[head.ids], head.rig)
-        triangles = head.rig[head.triangles]
+        triangles = self.triangles = head.rig[head.triangles]
         self.edges = np.unique(np.sort(np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [0, 2]]]), axis=1), axis=0)
         # 그물에 없는 릭의 점은 스캔에 가장 가까운 모델의 얼굴에서 채운다
         pick = np.where((self.arch[:, 1] > -14) & ~self.empty)[0][::5]
@@ -102,7 +103,19 @@ class Face:
         x, y, z = np.abs(arch[:, 0]), arch[:, 1], arch[:, 2]
         face = ~((x > 6.7) & (z < 1.5)) & ~((z < -1.6 * (y + 8)) & (y < -8))
         nose = (x < np.interp(-y, [0, 2.4, 3.3], [1.15, 1.35, 2.15])) & (y < 0.6) & (y > -4.9) & (z > 7.6)
-        self.outer, self.nose = self.edges[face[self.edges].all(1)], self.edges[nose[self.edges].all(1)]
+        # 턱뼈의 가장자리. 턱 밑의 살과 귀 뒤의 목은 비스듬히 보면 턱뼈보다 바깥에 놓이므로 뺀다
+        jaw = face & (outward(arch, self.triangles)[:, 1] > -0.7) & ~((y < -4.5) & (z < np.interp(-y, *np.array(NAPE).T)))
+        self.outer, self.nose, self.jaw = (self.edges[which[self.edges].all(1)] for which in (face, nose, jaw))
+
+
+def outward(points, triangles):
+    """점마다 살이 바깥을 보는 방향."""
+    a, b, c = (points[triangles[:, k]] for k in range(3))
+    face, out = np.cross(b - a, c - a), np.zeros_like(points)
+    for k in range(3):
+        np.add.at(out, triangles[:, k], face)
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+    return out * np.sign((out * points).sum(1).mean())
 
 
 def farthest(flat, edges, spot, out):
@@ -192,7 +205,7 @@ def solve(face, sheet, model, stiff, rounds=14):
                 if kind in OUTER:
                     ways = outward_of(goals, (-2, -2.5) if kind == "noseEdge" else inside[view])
                     for goal, way in zip(goals, ways):
-                        hit = farthest(flat, face.nose if kind == "noseEdge" else face.outer, goal, way)
+                        hit = farthest(flat, {"noseEdge": face.nose, "jaw": face.jaw}.get(kind, face.outer), goal, way)
                         if hit:
                             ask(view, order, name, *hit, goal, [(way, trust)])
                     continue

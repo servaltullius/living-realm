@@ -1,19 +1,14 @@
 // 그물과 그림으로 구워 둔 얼굴(tools/face/build.py)을 읽어 화면에 올리고, 표정에 따라 살과 눈썹과 속눈썹을 움직인다.
 import { lidsFor } from './mood.js';
 import { BONE, HEAD_AT } from './skeleton.js';
+import { neckline } from './body.js';
 import { noise2, Random } from '../core/random.js';
-import { add, clamp, cross, dot, lerp, mad, mul, norm, smoothstep, sub } from '../core/math.js';
+import { add, clamp, cross, lerp, mad, mul, smoothstep } from '../core/math.js';
 import { picture } from '../gpu/picture.js';
 
 const KIND = { '<f4': Float32Array, '<i2': Int16Array, '<u4': Uint32Array, u1: Uint8Array };
 const GROOVE = 15; // strand.wgsl의 GROOVE와 같다
 const LOOSE = 8; // mood.wgsl이 읽는 머리말의 칸 수
-const SILVER = 1.5; // 올의 색 흔들림(info의 z)이 1을 넘으면 은실이다. strand.wgsl의 silver가 그린다
-/** 땋은 머리에 끼운 은 장식. group은 plait.py의 WOVEN에서 몇 번째인가, at은 길이의 비율, knot이면 감은 고리가 아니라 겉에 얹은 매듭이다 */
-const TRIMS = [0, 1].flatMap((g) => [{ group: g, at: 0.26, knot: true }, { group: g, at: 0.53, knot: true }, { group: g + 2, at: 0.3 }, { group: g + 2, at: 0.79 }]);
-const BAND = [[-0.42, 0.17, 0.04], [0.42, 0.17, 0.04], [-0.31, 0.08, 0.02], [0.31, 0.08, 0.02], [-0.2, 0.15, -0.05], [-0.07, 0.15, -0.05], [0.07, 0.15, -0.05], [0.2, 0.15, -0.05]]; // 고리의 테와 바탕. 은실마다 [땋은 머리를 따라 놓인 자리, 굵기, 더 나온 만큼](cm)
-const WEAVE = { strands: 3, turns: 6, high: 0.2, over: 0.035, wide: 0.1 }; // 바탕 위에 엇갈려 새긴 무늬
-const KNOT = { size: 0.3, lobes: 2.5, deep: 0.42, over: 0.07, wide: 0.115 }; // 땋은 머리에 박은 매듭. 한 줄이 두 바퀴를 돌며 제 몸을 다섯 번 넘나든다
 const cm = (p, i) => [(p[i] - HEAD_AT[0]) * 100, (p[i + 1] - HEAD_AT[1]) * 100, (p[i + 2] - HEAD_AT[2]) * 100];
 
 /** 구운 자료. 그래픽 카드가 없는 곳에서도 읽을 수 있다. */
@@ -33,6 +28,8 @@ export class Likeness {
   }
   /** ahead는 미리 받기 시작한 fetch의 약속이다. */
   static async load(url, ahead = Likeness.fetch(url)) { const { meta, blob, pictures } = await ahead, l = new Likeness(meta, blob); l.pictures = pictures; return l; }
+  /** 같은 얼굴을 다른 옷에 맞춰 다시 올릴 때 쓴다. 이미 올린 그림은 함께 쓴다. */
+  again() { const l = new Likeness(this.meta, this.blob); l.textures = this.textures; return l; }
   array(name) { const { at, type, count } = this.meta.arrays[name]; return new KIND[type](this.blob, at, count); }
 
   /** 살의 점 v가 표정 mix만큼 옮겨 가는 거리(m)를 out에 적는다. mood.wgsl의 shift와 같은 셈이다. */
@@ -46,12 +43,13 @@ export class Likeness {
     out[0] = x; out[1] = y; out[2] = z; return out;
   }
 
-  /** 옷깃 아래로 이어지는 목과 가슴의 살을 이 몸의 살갗에 맞춘다. body는 extract.js의 around가 준 살의 거리다. */
-  fit(body, under = null) {
+  /** 옷깃 아래로 이어지는 목과 가슴의 살을 이 몸의 살갗에 맞춘다. body는 extract.js의 around가 준 살의 거리다. under는 살이 넘지 못할 갑옷 안쪽의 한계고, bare는 옷깃 없이 살이 드러난 몸인가다. 드러난 몸에서는 어깨까지 바짝 붙이고 끝자락을 속옷과 몸의 살 밑으로 넣는다. */
+  fit(body, { bare = false, under = null } = {}) {
+    const open = (c) => neckline(c.map((v, k) => v + HEAD_AT[k] * 100)), tuck = (c) => 0.3 * smoothstep(0.7, -0.5, open(c)); if (bare) under = { d: (c) => body.d(c) + tuck(c) - lerp(0.05, 3, smoothstep(0.5, 8, open(c))), n: body.n }; // 목은 그대로 두고 목선부터 붙인다
     const from = this.array('head.p'), T = this.array('head.index'), N = this.array('head.n').slice(), P = from.slice(), n = P.length / 3, move = new Float32Array(n), low = HEAD_AT[1] - 0.11;
     // 무늬의 이음매에서 갈라진 점은 한 자리에 있으므로 함께 움직인다
     const twin = new Uint32Array(n), first = new Map(); for (let i = 0; i < n; i++) { twin[i] = i; if (P[i * 3 + 1] > low) continue; const k = `${P[i * 3]},${P[i * 3 + 1]},${P[i * 3 + 2]}`; if (first.has(k)) twin[i] = first.get(k); else first.set(k, i); }
-    for (const i of first.values()) { const c = cm(P, i * 3), deep = smoothstep(-15, -21, c[1]); if (deep <= 0) continue; const d = body.d(c), most = lerp(2.5, 0.10, deep); move[i] = (clamp(d, -most - 0.15, most) - d) * smoothstep(-15, -17, c[1]); }
+    for (const i of first.values()) { const c = cm(P, i * 3), deep = smoothstep(-15, bare ? -19 : -21, c[1]); if (deep <= 0) continue; const d = body.d(c), most = lerp(2.5, bare ? 0.04 : 0.10, deep); move[i] = (clamp(d, -most - 0.15, most) - (bare ? tuck(c) : 0) - d) * smoothstep(-15, -17, c[1]); }
     // 옮기는 거리를 이웃끼리 고르게 해 살이 꺾이지 않게 한다
     const sum = new Float32Array(n), count = new Uint16Array(n), edges = []; for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const a = twin[T[t + k]], b = twin[T[t + ((k + 1) % 3)]]; if (P[a * 3 + 1] < low && P[b * 3 + 1] < low) edges.push(a, b); }
     for (let pass = 0; pass < 6; pass++) { sum.fill(0); count.fill(0); for (let e = 0; e < edges.length; e += 2) { const a = edges[e], b = edges[e + 1]; sum[a] += move[b]; sum[b] += move[a]; count[a]++; count[b]++; } for (const i of first.values()) if (count[i]) move[i] = move[i] * 0.4 + (sum[i] / count[i]) * 0.6; }
@@ -63,41 +61,8 @@ export class Likeness {
     this.points = P; this.normals = N;
   }
 
-  /** 땋은 머리에 끼운 은 장식. 은실을 감은 고리와 작은 매듭을 머리칼과 같은 꼴의 올로 만든다. 올마다 { points(cm), wide(cm), sway }를 준다. lines는 땋은 머리마다의 가운데 줄, around(g, i)는 g번째 땋은 머리의 i번째 점에 놓인 올들이다 */
-  trims(lines, around, swayOf) {
-    const { points: P } = this.meta.grooms.braids, made = [], turn = (k) => (2 * Math.PI * k) / (P - 1);
-    for (const { group, at, knot } of TRIMS) {
-      const { mid } = lines[group] ?? {}; if (!mid) continue; const i = Math.round(at * (P - 1)), m = mid[i], along = norm(sub(mid[i + 2], mid[i - 2])), near = [i - 1, i, i + 1].flatMap((k) => around(group, k)), sway = (i / (P - 1)) ** 2 * swayOf(group);
-      const away = sub(m, [0, m[1], -1]), up = norm(mad(away, along, -dot(away, along))), side = cross(along, up), reach = (d) => near.map((p) => dot(sub(p, m), d)).sort((a, b) => a - b)[Math.floor(near.length * 0.97)];
-      if (knot) {
-        const face = mad(m, up, reach(up) + 0.12), put = (r, a, over) => mad(mad(mad(face, side, r * Math.cos(a)), along, r * Math.sin(a)), up, over), loop = (path) => Array.from({ length: P }, (_, k) => path(turn(k)));
-        made.push({ points: loop((a) => put(KNOT.size * (1 + KNOT.deep * Math.cos(2 * KNOT.lobes * a)), 2 * a, KNOT.over * Math.sin(2 * KNOT.lobes * a))), wide: KNOT.wide, sway }, { points: loop((a) => put(0.05, a, 0.04)), wide: 0.13, sway }); continue;
-      }
-      const hull = Array.from({ length: P }, (_, k) => { const d = add(mul(side, Math.cos(turn(k))), mul(up, Math.sin(turn(k)))); return { d, far: reach(d) }; }), round = 0.8 * Math.max(...hull.map((h) => h.far));
-      const lay = (wide, path) => made.push({ points: hull.map(({ d, far }, k) => { const [h, over] = path(turn(k)); return mad(mad(m, along, h), d, Math.max(far, round) + 0.1 + over); }), wide, sway });
-      for (const [h, wide, over] of BAND) lay(wide, () => [h, over]);
-      for (let j = 0; j < WEAVE.strands; j++) lay(WEAVE.wide, (a) => { const b = WEAVE.turns * a + (2 * Math.PI * j) / WEAVE.strands; return [WEAVE.high * Math.sin(b), WEAVE.over * Math.cos(2 * b)]; });
-    }
-    return made;
-  }
-
-  /** 땋은 머리(tools/face/plait.py)를 머리칼 셰이더의 꼴로 바꾼다. 점마다 굵기의 소수 부분이 폭, 정수 부분이 골에 묻힌 정도(0..GROOVE)다. 옷에 닿으면 한 갈래를 통째로 밀어내 꼬임이 풀리지 않게 한다. tied: 옆의 땋은 머리 둘이 뒤통수에서 만나는 높이(m). 그 위의 머리칼은 땋은 머리가 붙들고 있다 */
-  braids({ wide = 1, body = null, seed = 9 } = {}) {
-    const { strands: S, points: P } = this.meta.grooms.braids, place = this.array('braids.p'), info = this.array('braids.info'), shade = this.array('braids.shade'), group = this.array('braids.group'), rng = new Random(seed), pts = new Float32Array(S * P * 4), data = new Float32Array(S * 4); const at = (s, i, k) => (place[(s * P + i) * 3 + k] / 32767) * 80;
-    const lines = []; for (let s = 0; s < S; s++) { const g = (lines[group[s]] ??= { mid: Array.from({ length: P }, () => [0, 0, 0]), far: new Float32Array(P), count: 0 }); g.count++; for (let i = 0; i < P; i++) for (let k = 0; k < 3; k++) g.mid[i][k] += at(s, i, k); }
-    for (const g of lines) for (const m of g.mid) for (let k = 0; k < 3; k++) m[k] /= g.count; for (let s = 0; s < S; s++) { const g = lines[group[s]]; for (let i = 0; i < P; i++) { const m = g.mid[i]; g.far[i] += ((at(s, i, 0) - m[0]) ** 2 + (at(s, i, 1) - m[1]) ** 2 + (at(s, i, 2) - m[2]) ** 2) / g.count; } }
-    for (const g of lines) { const free = body ? clear(g.mid, body, [...g.far].map((v) => 0.75 * Math.sqrt(v) + 0.15)) : g.mid; g.push = free.map((p, i) => p.map((v, k) => v - g.mid[i][k])); }
-    for (let s = 0; s < S; s++) {
-      const { push } = lines[group[s]]; for (let i = 0; i < P; i++) { const o = (s * P + i) * 4; for (let k = 0; k < 3; k++) pts[o + k] = HEAD_AT[k] + (at(s, i, k) + push[i][k]) / 100; pts[o + 3] = Math.round((shade[s * P + i] / 255) * GROOVE) + 0.999; }
-      data.set([BONE.head, info[s * 2] * wide, rng.next() * 0.999, info[s * 2 + 1]], s * 4);
-    }
-    const sway = []; for (let s = 0; s < S; s++) sway[group[s]] ??= info[s * 2 + 1];
-    const trims = this.trims(lines.map((g) => ({ mid: g.mid.map((m, i) => add(m, g.push[i])) })), (g, i) => { const list = []; for (let s = 0; s < S; s++) if (group[s] === g) list.push([0, 1, 2].map((k) => at(s, i, k) + lines[g].push[i][k])); return list; }, (g) => sway[g]);
-    const T = trims.length, all = new Float32Array((S + T) * P * 4), about = new Float32Array((S + T) * 4); all.set(pts); about.set(data);
-    trims.forEach((t, n) => { t.points.forEach((p, i) => all.set([...p.map((v, k) => HEAD_AT[k] + v / 100), 0.999], ((S + n) * P + i) * 4)); about.set([BONE.head, t.wide / 100, SILVER, t.sway], (S + n) * 4); });
-    return { pts: all, info: about, points: P, strands: S + T, hairs: S, tied: HEAD_AT[1] + lines[0].mid.at(-1)[1] / 100 };
-  }
-
+  /** 올려 튼 머리(tools/face/bun.py)가 붙들려 있는 높이(m). 흘러내린 가닥만 그 아래에서 흔들린다 */
+  get tied() { return this.meta.tied === undefined ? undefined : HEAD_AT[1] + this.meta.tied / 100; }
   /** 가닥 묶음 하나를 머리칼 셰이더의 꼴로 바꾼다. 점마다 굵기의 소수 부분이 폭의 비율, 정수 부분이 다른 머리칼에 묻힌 정도(0..GROOVE)다. sprout: 이마 선에서 난 잔머리가 뿌리에서 가늘어지는 비율. 다른 올까지 가늘게 시작하면 가르마가 맨살 띠로 벌어진다. wide: 굵기의 배율, body: 파고들지 않을 옷 */
   strands(kind, { wide = 1, taper = 0.35, sprout = 1, body = null, seed = 5 } = {}) {
     const { strands: S, points: P } = this.meta.grooms[kind], place = this.array(`${kind}.p`), info = this.array(`${kind}.info`), shade = this.meta.arrays[`${kind}.shade`] ? this.array(`${kind}.shade`) : null, fine = this.meta.arrays[`${kind}.fine`] ? this.array(`${kind}.fine`) : null, rng = new Random(seed), pts = new Float32Array(S * P * 4), data = new Float32Array(S * 4);
@@ -121,8 +86,8 @@ export class Likeness {
       ...Object.fromEntries([['eyeLeft', BONE.eyeL], ['eyeRight', BONE.eyeR]].map(([k, b]) => [k, up(k, () => [[b, BONE.head, 0, 0], [255, 0, 0, 0]], () => [255, 0])])),
     };
     this.morphs = { head: gpu.storage(this.array('head.morph'), 'morph'), teeth: gpu.storage(this.array('teeth.morph'), 'morph') };
-    this.textures = Object.fromEntries(Object.entries(this.pictures).map(([k, image]) => [k, picture(gpu, image, down, k)])); this.textures.plain = gpu.texture(1, 1, 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST); gpu.queue.writeTexture({ texture: this.textures.plain }, new Uint8Array([128, 128, 70, 190]), {}, [1, 1]);
-    for (const image of Object.values(this.pictures)) image.close(); this.pictures = null;
+    if (this.pictures) { this.textures = Object.fromEntries(Object.entries(this.pictures).map(([k, image]) => [k, picture(gpu, image, down, k)])); this.textures.plain = gpu.texture(1, 1, 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST); gpu.queue.writeTexture({ texture: this.textures.plain }, new Uint8Array([128, 128, 70, 190]), {}, [1, 1]);
+    for (const image of Object.values(this.pictures)) image.close(); this.pictures = null; }
     this.followers = ['brows', 'lashes'].map((kind) => { const root = this.array(`${kind}.root`), data = new Float32Array(root.length * 16); for (let i = 7; i < data.length; i += 8) data[i] = 1; return { kind, root, data, buffer: gpu.storage(data, 'follow') }; });
   }
   followOf(kind) { return this.followers.find((f) => f.kind === kind).buffer; }

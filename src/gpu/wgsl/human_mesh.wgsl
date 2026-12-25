@@ -18,6 +18,11 @@ fn skinSDF(p: vec3f, s: vec3f) -> f32 {
   let h = headSDF(p - HEAD_AT); if (prm[3].x < 0.5) { return max(h, 143.0 - p.y); }
   var t = max(torsoSDF(p, s), s.x - 13.4) ; let c = sdSeg(s, vec3f(1.7, 143.4, 5.6), vec3f(12.5, 146.0, 0.6)); t -= 0.42 * exp(-sq(max(c.x - 0.5, 0.0) / 1.0)) * smoothstep(1.0, 0.8, c.y); t += 0.5 * mound(s, vec3f(6.0, 146.6, 2.6), vec3f(3.2, 1.3, 2.6)); return max(smin(h, t, 2.6), 134.6 - p.y);
 }
+/** 갑옷과 옷 밑에 늘 입는 민소매 윗옷. 목 둘레에서는 얼굴 그물의 살을 덮도록 그 두께 위에 얹는다. 0 겉옷 */
+fn vestSDF(p: vec3f, s: vec3f) -> G {
+  let n = vnoise(p * vec3f(0.16, 0.10, 0.16) + 40.0) - 0.5; let fold = 0.20 * crest(p.y * 0.55 + n * 5.0 + s.x * 0.2) * exp(-sq((p.y - 105.0) / 6.0)); let spread = sdEll(p - vec3f(0.0, 130.0, 6.0), vec3f(7.0, 7.0, 4.6 + prm[7].z)); // 가슴 사이는 천이 건너지른다
+  let open = max(neckline(p), armhole(s)); var body = torsoSDF(p, s); if (p.y > 135.0) { body = min(body, skinSDF(p, s)); } let d = smax(smin(body, spread, 4.0) - 0.40 - fold - n * 0.15 - 0.12 * exp(-sq((open + 0.5) / 0.35)) - 0.12 * exp(-sq((p.y - 98.6) / 0.5)), open, 0.3); return G(smax(d, 98.0 - p.y, 0.3), 0.0);
+}
 /** 몸 좌표(cm)에서 부위 part까지의 거리와 재질. */
 fn field(p: vec3f, part: u32) -> G {
   let s = vec3f(abs(p.x), p.y, p.z); let side = select(-1.0, 1.0, p.x > 0.0);
@@ -30,6 +35,9 @@ fn field(p: vec3f, part: u32) -> G {
     case 5u: { return bootSDF(p, s, side); }
     case 6u: { return cowlSDF(p, s, side); }
     case 8u: { return gloveSDF(s); }
+    case 9u: { return G(bareSDF(p, s), 0.0); }
+    case 10u: { return vestSDF(p, s); }
+    case 11u: { return shortsSDF(p, s); }
     default: { return hatSDF(p - HEAD_AT); }
   }
 }
@@ -52,7 +60,7 @@ fn corner(i: u32) -> vec3f { return vec3f(f32(((i + 3u) >> 1u) & 1u), f32((i >> 
     else if (i < 19u) { g += corner(i - 15u) * d.d; if (i == 18u) { n = normalize(g + vec3f(1e-6)); } }
     else if (i == 19u) { f = d; } else if (i < 25u) { ao += clamp((h - d.d) / h, 0.0, 1.0) * pow(0.72, f32(i - 20u)); } else if (i < 31u) { inside = inside && d.d < 0.0; if (inside) { th += 0.4; } } else { edge[i - 31u] = d.d; }
   }
-  var o: Out; let occ = saturate(1.0 - 0.36 * ao); if (part > 1u) { th = 0.0; }
+  var o: Out; let occ = saturate(1.0 - 0.36 * ao); if (part > 1u && part != 9u) { th = 0.0; }
   o.p = vec4f(p, f.d); o.n = vec4f(n, occ); o.a = vec4f(0.0); o.b = vec4f(saturate(th / 2.4), 0.0, 0.0, 0.0);
   if (part == 0u) { let c = faceSpace(p - HEAD_AT); let s = vec3f(abs(c.x), c.yz); let faceF = smoothstep(2.0, 6.0, c.z); let g = prm[3].x; let lf = prm[1].z;
     // a: 붉은 기, 입술, 수염 밀도, 머리털 밀도  b: 두께, 눈가 그늘, 번들거림, 속눈썹 선(입 둘레에서는 입술이 만나는 선까지의 높이. 0.5가 그 선이고 1이 1.2cm다)
@@ -68,6 +76,7 @@ fn corner(i: u32) -> vec3f { return vec3f(f32(((i + 3u) >> 1u) & 1u), f32((i >> 
     o.a = vec4f(saturate(red), lip, saturate(beard), saturate(scalp)); o.b = vec4f(saturate(th / 2.4), saturate(shade * (1.0 - 0.78 * g)), saturate(oil * (1.0 - 0.35 * g)), select(saturate(lash), saturate(0.5 + (c.y - seam) / 1.2), c.y < -3.0));
   } else if (part == 1u) { let s = vec3f(abs(p.x), p.yz); let h = handLocal(s); let hd = handSDF(s); var kn = 0.0; for (var i = 0; i < 5; i++) { for (var k = 0; k < 3; k++) { kn = max(kn, exp(-sq(length(h - J[9 + i * 4 + k].xyz) / 0.95))); } kn = max(kn, 0.8 * exp(-sq(length(h - J[12 + i * 4].xyz) / 0.9))); }
     o.a = vec4f(kn * 0.8, saturate(0.5 - hd.y * 2.0), 0.0, 0.0); o.b = vec4f(saturate(th / 2.4), 0.0, 0.1, 0.0);
+  } else if (part == 9u) { let s = vec3f(abs(p.x), p.yz); let q = rotY(s - vec3f(ankleJ().x, 0.0, ankleJ().z), -0.10); o.a = vec4f(saturate(0.75 * mound(s, kneeJ() + vec3f(0.0, 0.8, 5.5), vec3f(3.2, 3.6, 3.0)) + 0.7 * mound(s, elbowJ() + vec3f(0.6, 0.0, -3.0), vec3f(2.6, 2.8, 2.6)) + 0.8 * smoothstep(12.5, 16.5, q.z) + 0.6 * mound(q, vec3f(0.0, 2.5, -6.0), vec3f(3.0, 3.0, 2.5))), 0.0, 0.0, 0.0); o.b = vec4f(saturate(th / 2.4), 0.0, 0.05, 0.0);
   } else { let wear = saturate(0.5 + 2.2 * (edge.x - 0.5)); let cav = saturate(0.5 - 0.45 * (edge.y + edge.z)); o.a = vec4f(f.m / 255.0, wear, cav, 0.0); }
   outv[id.x] = o;
 }

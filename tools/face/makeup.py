@@ -9,6 +9,7 @@ from sculpt import smooth
 MAKEUP = {
     "tone": ("볼의 살색을 이 색에 맞춘다. 없으면 그대로 둔다", None),
     "even": ("넓게 번진 얼룩을 고르게 하는 정도(0..1)", 0.0), "sheen": ("이마, 콧등, 광대 위의 윤기(0..1)", 0.0),
+    "blush": ("볼의 혈색(0..1). 그림에서 넓은 그늘을 걷을 때 혈색도 옅어지므로 되살린다", 0.0),
     "brow": ("눈썹 아래를 browColor로 칠하는 정도(0..1)", 0.0), "browColor": ("눈썹 색", [0.06, 0.03, 0.02]),
     "liner": ("위 속눈썹의 뿌리를 따라 긋는 선", 0.0), "nook": ("눈구석을 흰자와 분홍 살로 칠하는 정도(0..1)", 0.0), "crease": ("쌍꺼풀 골의 짙기(0..1)", 0.0), "lid": ("눈꺼풀의 발그레한 살빛", 0.0), "under": ("아래 눈꺼풀의 발그레한 그늘", 0.0),
     "rim": ("눈꺼풀 가장자리의 붉고 젖은 살빛", 0.0), "gloss": ("입술의 윤기(0..1)", 0.0),
@@ -106,6 +107,8 @@ def paint(color, rough, uv, arch, look, brows, lashes, seen=None):
         grain = np.clip(light / np.maximum(resize(blur(small, 5), size), 1e-3), 0.6, 1.5)
         body = borrowed * np.array(v["tone"])
         light = light + (body * (grain + (1 - grain) * read[..., None]) - light) * face_
+    if v["blush"]:
+        light = light * (1 - v["blush"] * where(np.exp(-0.5 * (((x - 4.5) / 1.45) ** 2 + ((y + 3.1) / 1.25) ** 2))) * [0.02, 0.24, 0.30])
     if v["sheen"]:
         zone = np.exp(-0.5 * ((x / 0.75) ** 2 + ((y + 0.9) / 2.2) ** 4)) + np.exp(-0.5 * ((x / 2.4) ** 2 + ((y - 4.2) / 1.5) ** 2)) + np.exp(-0.5 * (((x - 4.0) / 1.3) ** 2 + ((y + 1.9) / 0.65) ** 2)) + np.exp(-0.5 * ((x / 1.0) ** 2 + ((y + 10.0) / 0.8) ** 2))
         rough = np.round(rough * (1 - v["sheen"] * where(np.minimum(zone, 1)))).astype(np.uint8)
@@ -128,7 +131,7 @@ def paint(color, rough, uv, arch, look, brows, lashes, seen=None):
         rx, ry = x[face][root], y[face][root]
         steps = np.linspace(2.0, 4.6, 14)
         edge = np.interp(x, steps, [np.median(ry[(ry > -0.15) & (np.abs(rx - s) < 0.2)]) for s in steps])  # 위 속눈썹의 뿌리가 난 높이
-        line = spread(uv[face], (smooth(0.15, 0.05, y - edge) * smooth(1.62, 1.52, gap) * smooth(-0.1, 0.1, y) * smooth(1.8, 2.3, x) * smooth(4.95, 4.7, x))[face], size, 512)  # 뿌리에서 눈알 쪽의 좁은 살까지만 칠한다. 위로 넓게 번지면 눈매가 갈색 띠로 보인다
+        line = spread(uv[face], (smooth(0.19, 0.09, y - edge) * smooth(-0.30, -0.16, y - edge) * smooth(1.66, 1.56, gap) * smooth(1.8, 2.3, x) * smooth(4.95, 4.7, x))[face], size, 512)  # 뿌리에서 눈알 쪽의 좁은 살까지만 칠한다. 위로 넓게 번지면 눈매가 갈색 띠로 보인다
         light = light + (np.array([0.012, 0.007, 0.006]) - light) * (v["liner"] * line)[..., None]
     if v["nook"]:  # 눈구석에서는 눈알보다 살이 앞에 있다. 그림은 누구나 같은 자리를 쓴다
         b, a = (np.mgrid[0:size, 0:size] + 0.5) / size
@@ -163,5 +166,5 @@ def tint_eye(color, look):
     glow = full * (glow / full) ** 1.5  # 홍채의 실결을 또렷하게 한다. 물들이면 결이 묻혀 유리구슬 같다
     light = light + (np.array(v["irisColor"]) * (glow / full)[..., None] - light) * (v["iris"] * inside)[..., None]
     light = light + light * (v["heart"] * np.exp(-0.5 * ((r - 0.066) / 0.022) ** 2))[..., None] * [1.15, 0.62, 0.10]
-    light = light * (1 - v["ring"] * np.exp(-0.5 * ((r - 0.152) / 0.012) ** 2))[..., None]
+    light = light * (1 - v["ring"] * smooth(0.108, 0.146, r) * smooth(0.180, 0.164, r))[..., None]  # 사람의 홍채는 바깥 4분의 1이 서서히 짙어진다
     return np.dstack([encoded(light), color[..., 3:]])

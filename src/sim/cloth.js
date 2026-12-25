@@ -61,31 +61,38 @@ export class Cloth {
    * cols × rows 알갱이. 첫 줄은 몸에 꿰여 있다.
    * width(t): 위에서 t(0..1)만큼 내려온 줄의 옷감 폭(m), length: 세로 길이(m), wrap: 좌우가 이어진 치마인가
    * stiff: 접힘에 버티는 정도, weight: 옷감 무게(kg/m²), folds: 접힌 자락끼리 부딪히는가, facing: 앞섶 안쪽에 심을 대어 가장자리가 등 쪽으로 말리지 않게 하는가
+   * drop(i): 꿰인 자리가 가장 높은 칸보다 낮은 만큼(m). 그 칸은 그만큼 짧게 재단해 밑단의 높이를 맞춘다
+   * slits: 위에서 아래로 트인 자리 [칸, 양옆 칸 수]. 화소로 잘라 낼 뿐 실은 이어져 있어, part로 벌려 준다
    * spread(t): 두꺼운 옷감이 뻣뻣해서 그 줄의 양옆이 이보다(m) 가까이 모이지 않는 너비. 없으면 팔에 밀린 망토가 등 가운데로 모여 띠처럼 된다
    */
-  constructor({ cols, rows, width, length, wrap = false, stiff = 1, weight = 0.55, margin = 0.008, folds = false, facing = false, spread = null }) {
+  constructor({ cols, rows, width, length, wrap = false, stiff = 1, weight = 0.55, margin = 0.008, folds = false, facing = false, spread = null, slits = [], drop = () => 0 }) {
     Object.assign(this, { cols, rows, wrap, length, margin, width }); const n = (this.count = cols * rows);
     this.x = new Float32Array(n * 3); this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.pins = new Float32Array(cols * 3); this.pinsBefore = new Float32Array(cols * 3); this.drag = 1 / weight; this.ready = false; this.coarse = 1; // coarse: 멀리 있을 때 계산을 몇 배 성기게 하나
     this.touched = new Int32Array(n); this.touch = new Float32Array(n * 6); this.beat = 0; // touch: 이번 걸음에 알갱이를 민 몸의 방향과, 그 몸을 따라 끌려간 만큼
-    const h = length / (rows - 1), gaps = wrap ? cols : cols - 1; const w = (j) => width(j / (rows - 1)) / gaps; const A = [], B = [], R = [], C = []; const at = (i, j) => (wrap ? (i + cols) % cols : i) + j * cols;
+    const hang = Array.from({ length: cols }, (_, i) => (length - drop(i)) / (rows - 1)), deep = (q) => drop(q % cols) + Math.floor(q / cols) * hang[q % cols], across = (a, b, w) => Math.hypot(deep(b) - deep(a), w), gaps = wrap ? cols : cols - 1; const w = (j) => width(j / (rows - 1)) / gaps; const A = [], B = [], R = [], C = []; const at = (i, j) => (wrap ? (i + cols) % cols : i) + j * cols;
     const link = (a, b, r, c) => { A.push(a); B.push(b); R.push(r); C.push(c / (STEP * STEP)); }; const inside = (i) => wrap || (i >= 0 && i < cols);
     // 같은 줄끼리 모아 두면 앞에서부터 차례로 풀 때 빨리 수렴한다
-    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) link(at(i, j - 1), at(i, j), h, 0);
-    for (let j = 1; j < rows; j++) for (let i = 0; i < gaps; i++) link(at(i, j), at(i + 1, j), w(j), 2e-7);
-    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) for (const s of [-1, 1]) if (inside(i + s)) link(at(i, j - 1), at(i + s, j), Math.hypot(h, (w(j) + w(j - 1)) / 2), 1.6e-5);
-    for (let j = 2; j < rows; j++) for (let i = 0; i < cols; i++) link(at(i, j - 2), at(i, j), 2 * h, 1.2e-4 / stiff);
-    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) if (inside(i + 2)) link(at(i, j), at(i + 2, j), 2 * w(j), 2.2e-4 / stiff);
+    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) link(at(i, j - 1), at(i, j), hang[i], 0);
+    for (let j = 1; j < rows; j++) for (let i = 0; i < gaps; i++) link(at(i, j), at(i + 1, j), across(at(i, j), at(i + 1, j), w(j)), 2e-7);
+    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) for (const s of [-1, 1]) if (inside(i + s)) link(at(i, j - 1), at(i + s, j), across(at(i, j - 1), at(i + s, j), (w(j) + w(j - 1)) / 2), 1.6e-5);
+    for (let j = 2; j < rows; j++) for (let i = 0; i < cols; i++) link(at(i, j - 2), at(i, j), 2 * hang[i], 1.2e-4 / stiff);
+    for (let j = 1; j < rows; j++) for (let i = 0; i < cols; i++) if (inside(i + 2)) link(at(i, j), at(i + 2, j), across(at(i, j), at(i + 2, j), 2 * w(j)), 2.2e-4 / stiff);
     this.struts = []; if (facing) for (let j = 2; j < rows; j++) for (const [n, k] of [[3, 0.86], [6, 0.76], [9, 0.62]]) for (const [i, m] of [[0, n], [cols - 1, cols - 1 - n]]) this.struts.push([at(i, j) * 3, at(m, j) * 3, n * w(j) * k]); // [가장자리, 안쪽, 이보다 가까워지지 않는 거리]
     this.spreads = []; if (spread) for (let j = 2; j < rows; j++) for (const [n, k] of [[1, 1], [5, 0.80], [10, 0.52]]) this.spreads.push([at(n, j) * 3, at(cols - 1 - n, j) * 3, spread(j / (rows - 1)) * k]);
-    this.a = new Int32Array(A.map((q) => q * 3)); this.b = new Int32Array(B.map((q) => q * 3)); this.rest = new Float32Array(R); this.soft = new Float32Array(C); this.links = A.length; this.h = h;
+    this.a = new Int32Array(A.map((q) => q * 3)); this.b = new Int32Array(B.map((q) => q * 3)); this.rest = new Float32Array(R); this.soft = new Float32Array(C); this.links = A.length; this.hang = hang;
+    this.parted = 0; this.loose = []; for (const [c, half] of slits) { const near = (q) => Math.abs(((q % cols) - c + cols * 1.5) % cols - cols / 2) <= half; for (let k = 0; k < this.links; k++) if (A[k] % cols !== B[k] % cols && near(A[k]) && near(B[k])) { const up = deep(B[k]) - deep(A[k]); this.loose.push({ k, up, across: Math.sqrt(R[k] ** 2 - up * up), low: Math.floor(B[k] / cols) / (rows - 1) }); } }
     this.near = new Int32Array(n * 24); this.folds = folds; if (folds) { this.foldPair = new Int32Array(n * 24); this.foldNormal = new Float32Array(n * 36); this.normal = new Float32Array(n * 3); this.head = new Int32Array(4096); this.next = new Int32Array(n); }
+  }
+  /** 트인 자리를 가로지르는 실을 밑단에서 open배만큼 더 길게 풀어 준다. 0이면 처음 길이로 돌아간다. */
+  part(open) {
+    if (Math.abs(open - this.parted) < 0.01) return; this.parted = open; for (const { k, up, across, low } of this.loose) this.rest[k] = Math.hypot(up, across * (1 + open * low));
   }
   setPin(i, p) { const o = i * 3; this.pins[o] = p[0]; this.pins[o + 1] = p[1]; this.pins[o + 2] = p[2]; }
   turn() { [this.pins, this.pinsBefore] = [this.pinsBefore, this.pins]; }
 
   /** 꿰인 줄에서 ledge(m)만큼 옆으로 나갔다가 아래로 늘어뜨려 놓는다. out(i)는 그 칸이 벌어지는 수평 방향이다. body를 주면 몸을 두르는 천이 다리 뒤로 끼지 않도록 몸 밖으로 밀어낸 자리에서 시작한다. */
   drape(out, ledge, body = null) {
-    const { cols, rows, x, pins, h } = this; for (let i = 0; i < cols; i++) { const d = out(i); for (let j = 0; j < rows; j++) { const o = (i + j * cols) * 3, s = j * h, side = Math.min(s, ledge * 1.5); x[o] = pins[i * 3] + d[0] * side; x[o + 1] = pins[i * 3 + 1] - Math.max(0, s - ledge); x[o + 2] = pins[i * 3 + 2] + d[2] * side; } }
+    const { cols, rows, x, pins, hang } = this; for (let i = 0; i < cols; i++) { const d = out(i); for (let j = 0; j < rows; j++) { const o = (i + j * cols) * 3, s = j * hang[i], side = Math.min(s, ledge * 1.5); x[o] = pins[i * 3] + d[0] * side; x[o + 1] = pins[i * 3 + 1] - Math.max(0, s - ledge); x[o + 2] = pins[i * 3 + 2] + d[2] * side; } }
     if (body) {
       let cx = 0, cz = 0; for (let i = 0; i < cols; i++) { cx += pins[i * 3] / cols; cz += pins[i * 3 + 2] / cols; }
       for (let o = cols * 3; o < x.length; o += 3) { const dx = x[o] - cx, dz = x[o + 2] - cz, r = Math.hypot(dx, dz) || 1; let far = r; for (let q = r; q < r + 0.45; q += 0.015) if (body.distance(cx + (dx / r) * q, x[o + 1], cz + (dz / r) * q) < 0.01) far = q + 0.015; x[o] = cx + (dx / r) * far; x[o + 2] = cz + (dz / r) * far; }

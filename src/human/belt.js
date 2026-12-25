@@ -17,9 +17,9 @@ const HUNG = {
 };
 const across = (q, [x, y, z]) => q[0] * x + q[1] * y + q[2] * z;
 /** 기사의 긴 칼. hilt는 자루 끝, way는 칼끝 쪽, edge는 날 쪽, flat은 몸 바깥쪽이다. */
-export const SWORD = (() => { const hilt = [13.9, 109.0, 19.2], way = norm([0.380, -0.735, -0.550]), flat = norm(mad([1, 0, 0], way, -way[0])), edge = cross(flat, way); return { hilt, way, flat, edge, axes: [edge, mul(way, -1), flat], length: 99 }; })();
+export const SWORD = (() => { const hilt = [13.1, 109.0, 18.8], way = norm([0.380, -0.735, -0.550]), flat = norm(mad([1, 0, 0], way, -way[0])), edge = cross(flat, way); return { hilt, way, flat, edge, axes: [edge, mul(way, -1), flat], length: 99 }; })();
 /** 기사가 매단 주머니와 물병의 가운데 자리와, 앞에서 왼쪽으로 돌아간 각. */
-export const BAG = { pouch: { at: [-16.3, 98.4, -16.0], angle: -2.30 }, flask: { at: [-13.3, 92.2, 12.2], angle: -0.78 } };
+export const BAG = { pouch: { at: [-15.7, 98.4, -15.5], angle: -2.30 }, flask: { at: [-13.3, 92.2, 12.2], angle: -0.78 } };
 /** 기사가 찬 것들이 치마에 얹히는 모양. 그물은 armor/knight.js가 SWORD와 BAG의 자리에 빚는다. */
 const KNIGHT = {
   sheath: { at: mad(SWORD.hilt, SWORD.way, 50), turn: (p) => SWORD.axes.map((a) => across(p, a)), out: 2, wide: [0, 3.2], hinge: 37, low: -50, inner: () => -1.4, most: 0.16, slack: 3, swing: [9, 0.6, 0.12], shape: ([x, y, z]) => (y > 29 ? Math.hypot(x, y - clamp(y, 32, 48), z) - 1.4 : box([x, y + 10, z], [2.6 - 0.45 * clamp((-10 - y) / 39, -1, 1), 39, 1.1])) },
@@ -35,10 +35,11 @@ export const carried = (look) => (look.armor ? KNIGHT : (look.shape.knife ?? 1) 
 /** 쉬는 자세의 점 p(cm)에서 그 물건까지의 거리. 안이면 음수다. */
 export const toHung = (name, p, set = HUNG) => { const g = set[name]; return g.shape(g.turn(p.map((v, i) => v - g.at[i]))); };
 
-/** 치마 위에 얹힌 물건 하나. 기운 각 tilt와 물러난 길이 back으로 뼈 bone의 자리를 정한다. */
+/** 치마 위에 얹힌 물건 하나. 기운 각 tilt와 물러난 길이 back으로 뼈 bone의 자리를 정한다. 골반의 굵기가 달라도 제 모양은 지키고, 매달린 곳이 옮겨간 만큼만 함께 옮겨간다. 그래서 물건을 빚은 자리(made)와 매달린 자리(at)가 다르다. */
 class Rider {
-  constructor(spec, bone, hips) {
-    Object.assign(this, spec, { bone, hips, tilt: 0, back: 0, lean: 0, rush: 0, last: null, speed: null }); const e = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => this.turn(v)); this.R = [0, 1, 2].map((r) => e.map((c) => c[r])); // 줄마다 물건 좌표의 한 축
+  constructor(spec, bone, hips, pose) {
+    Object.assign(this, spec, { bone, hips, pose, made: spec.at, tilt: 0, back: 0, lean: 0, rush: 0, last: null, speed: null }); const e = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => this.turn(v)); this.R = [0, 1, 2].map((r) => e.map((c) => c[r])); // 줄마다 물건 좌표의 한 축
+    const by = pose.shifted(hips, spec.at.map((v, i) => (v + this.R[1][i] * spec.hinge) / 100)); this.at = spec.at.map((v, i) => v + by[i] * 100);
   }
   /** 매달린 곳이 움직인 빠르기의 변화로 앞뒤로 흔들리는 각 lean을 구한다. m은 골반의 행렬이다. */
   sway(dt, m) {
@@ -67,13 +68,13 @@ class Rider {
     const { R, at, out, wide, hinge, back } = this, c = Math.cos(this.tilt), s = Math.sin(this.tilt), cl = Math.cos(this.lean), sl = Math.sin(this.lean), d = p.map((v, i) => v - at[i]), q = R.map((r) => r[0] * d[0] + r[1] * d[1] + r[2] * d[2]);
     const w = q[wide[0]], k = hinge - q[1], y = k * cl + w * sl, n = q[out] - back; q[wide[0]] = w * cl - k * sl; q[out] = n * c - y * s; q[1] = hinge - y * c - n * s; return this.shape(q);
   }
-  /** 골반의 행렬에 기운 만큼을 더해 물건의 뼈에 적는다. */
-  place(matrices) {
-    const { R, at, out, wide, hinge } = this, c = Math.cos(this.tilt), s = Math.sin(this.tilt), cl = Math.cos(this.lean), sl = Math.sin(this.lean), h = this.hips * 12, o = this.bone * 12, M = matrices;
-    const move = (p) => { const d = p.map((v, i) => v * 100 - at[i]), q = R.map((r) => r[0] * d[0] + r[1] * d[1] + r[2] * d[2]), n = q[out], y = hinge - q[1]; q[out] = n * c + y * s + this.back; q[1] = hinge - y * c + n * s; const w = q[wide[0]], k = hinge - q[1]; q[wide[0]] = w * cl + k * sl; q[1] = hinge - k * cl + w * sl; return [0, 1, 2].map((i) => (R[0][i] * q[0] + R[1][i] * q[1] + R[2][i] * q[2] + at[i]) / 100); };
-    const zero = move([0, 0, 0]), axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => move(v).map((x, i) => x - zero[i])); for (let r = 0; r < 12; r += 4) { for (let k = 0; k < 3; k++) M[o + r + k] = M[h + r] * axes[k][0] + M[h + r + 1] * axes[k][1] + M[h + r + 2] * axes[k][2]; M[o + r + 3] = M[h + r] * zero[0] + M[h + r + 1] * zero[1] + M[h + r + 2] * zero[2] + M[h + r + 3]; }
+  /** 골반의 행렬 m에 기운 만큼을 더해 물건의 뼈에 적는다. */
+  place(M, m) {
+    const { R, at, made, out, wide, hinge } = this, c = Math.cos(this.tilt), s = Math.sin(this.tilt), cl = Math.cos(this.lean), sl = Math.sin(this.lean), o = this.bone * 12;
+    const move = (p) => { const d = p.map((v, i) => v * 100 - made[i]), q = R.map((r) => r[0] * d[0] + r[1] * d[1] + r[2] * d[2]), n = q[out], y = hinge - q[1]; q[out] = n * c + y * s + this.back; q[1] = hinge - y * c + n * s; const w = q[wide[0]], k = hinge - q[1]; q[wide[0]] = w * cl + k * sl; q[1] = hinge - k * cl + w * sl; return [0, 1, 2].map((i) => (R[0][i] * q[0] + R[1][i] * q[1] + R[2][i] * q[2] + at[i]) / 100); };
+    const zero = move([0, 0, 0]), axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => move(v).map((x, i) => x - zero[i])); for (let r = 0; r < 12; r += 4) { for (let k = 0; k < 3; k++) M[o + r + k] = m[r] * axes[k][0] + m[r + 1] * axes[k][1] + m[r + 2] * axes[k][2]; M[o + r + 3] = m[r] * zero[0] + m[r + 1] * zero[1] + m[r + 2] * zero[2] + m[r + 3]; }
   }
 }
 
 /** 치마를 입은 사람이 허리에 찬 칼집과 주머니. 치마가 없으면 골반에 붙어 있으면 된다. */
-export const riders = (look, bones) => Object.entries(carried(look)).map(([k, spec]) => new Rider(spec, bones[k], bones.hips));
+export const riders = ({ look, pose }, bones) => Object.entries(carried(look)).map(([k, spec]) => new Rider(spec, bones[k], bones.hips, pose));

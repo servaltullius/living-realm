@@ -6,6 +6,6 @@ export const fake = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toP
 export const NOWHERE = { gpu: fake, renderer: fake, materials: { table: fake }, identity: fake, engraving: fake };
 /** 망토와 긴 치마를 두르고 짧은 칼을 찬 나그네. 갑옷이 없는 옷차림과 망토를 이 사람으로 본다. */
 export const TRAVELLER = {
-  ...HERO, armor: undefined, shape: { ...HERO.shape, bootTop: 38 }, motion: { ...HERO.motion, armOut: 14 },
+  ...HERO, armor: undefined, build: undefined, shape: { ...HERO.shape, bootTop: 38 }, motion: { ...HERO.motion, armOut: 14 },
   cloth: { cloak: { length: 1.06, width: 1.32, weight: 1.5 }, skirt: { length: 0.52, flare: 2.05, cols: 60, rows: 14, stiff: 0.3, slot: 7 } },
 };

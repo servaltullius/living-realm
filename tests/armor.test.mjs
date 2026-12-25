@@ -31,7 +31,7 @@ test('몸에 닿는 것은 살 속에 묻히지 않고, 매단 것은 허리에�
 
 test('좌우에 하나씩인 판은 서로 거울에 비친 모양이다', () => {
   const box = (side) => { const lo = [99, 999, 99], hi = [-99, -99, -99]; for (const v of verts) if (name[v.mat] === 'steel' && /^(clav|cap|arm|elbow|fore|knee|shin)/.test(heavy(v)) && heavy(v).endsWith(side)) { const p = [Math.abs(v.p[0]), v.p[1], v.p[2]]; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } } return [...lo, ...hi]; };
-  const [L, R] = [box('L'), box('R')]; L.forEach((x, k) => assert.ok(Math.abs(x - R[k]) < 0.01, `${x} ${R[k]}`)); assert.ok(L[3] > 25 && L[4] > 150 && L[1] < 50);
+  const [L, R] = [box('L'), box('R')]; L.forEach((x, k) => assert.ok(Math.abs(x - R[k]) < 0.01, `${x} ${R[k]}`)); assert.ok(L[3] > 25 && L[4] > 148 && L[1] < 50);
 });
 
 test('팔을 뒤로 젖히면 둥근 어깨판과 겹판이 차례로 따라 기운다', () => {

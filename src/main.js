@@ -17,7 +17,7 @@ async function start() {
   if (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) { fail('컴퓨터에서 열어 주세요', new Error('키보드와 마우스로 하는 게임이라 휴대전화와 태블릿에서는 움직일 수 없습니다. 컴퓨터의 최신 Chrome이나 Edge에서 이 주소를 열어 주세요.')); return; }
   const size = () => { const k = window.devicePixelRatio || 1; const w = Math.max(320, Math.round(innerWidth * k)), h = Math.max(200, Math.round(innerHeight * k)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } }; size(); window.addEventListener('resize', size);
   const gpu = await Gpu.create(canvas); gpu.onLost = (info) => { if (info.reason !== 'destroyed') fail('그래픽 카드와 연결이 끊어졌습니다', new Error(info.message || '다시 불러오면 이어서 볼 수 있습니다.')); };
-  const input = new Input(canvas), game = await Game.create(gpu, (p, w) => ui.progress(p, w)); const { renderer } = game;
+  const input = new Input(canvas), game = await Game.create(gpu, (p, w) => ui.progress(p, w)); const { renderer } = game; game.tell = (text, seconds) => ui.say(text, seconds);
 
   // 화질. 자동이면 그래픽 카드가 한 장을 그리는 시간을 보고 해상도를 한 단계씩 바꾼다
   let level = 0, slow = 0, fast = 0; const quality = () => { level = FIXED[ui.settings.quality] ?? level; renderer.scale = SCALES[level]; }; quality();

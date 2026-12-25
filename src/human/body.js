@@ -23,14 +23,19 @@ export function cone(p, a, b, ra, rb) {
 const between = (a, b, t, off = [0, 0, 0]) => a.map((v, i) => v + (b[i] - v) * t + off[i]);
 
 /** 한 사람의 몸통, 팔, 다리. 점은 [x, y, z](cm)이고 팔과 다리는 어느 쪽이든 왼쪽으로 접어서 잰다. */
-export function bodyOf({ feminine: g = 0, weight: f = 0, muscle: m = 0.5 }) {
+/** 한 사람만의 맨몸 치수(cm). 적지 않은 값은 0이고, 셰이더에는 이 차례로 넘어간다. ribs, belly, bust는 앞뒤로, thigh는 바깥으로 나온 길이고, seat, calf는 엉덩이와 종아리의 굵기, seatLow와 bustLow는 엉덩이와 가슴이 처진 길이, blade는 날개뼈 쪽 등이 뒤로 나온 길이, collar는 빗장뼈와 윗가슴이 앞으로 나온 길이다. */
+export const FORM = ['ribs', 'belly', 'bust', 'seat', 'seatLow', 'thigh', 'calf', 'blade', 'bustLow', 'collar'];
+export function bodyOf({ feminine: g = 0, weight: f = 0, muscle: m = 0.5, form = {} }) {
+  const [ribs, belly, bust, seat, seatLow, thigh, calf, blade, bustLow, collar] = FORM.map((k) => form[k] ?? 0);
   const { shoulder: S, elbow: E, wrist: W, hip: H, knee: K, ankle: A } = JOINT, side = (p) => (p[0] < 0 ? [-p[0], p[1], p[2]] : p);
-  const k = 1 - 0.17 * g + 0.10 * m, low = 1.7 * (1 - g), fore = between(E, W, 0.24), muscleAt = between(S, E, 0.56, [0, 0, 1]), thighAt = between(H, K, 0.42, [0.3, 0, 1.6]), calfAt = between(K, A, 0.30, [0.2, 0, -2]), hipAt = [H[0] + 0.4, H[1] - 3, H[2]], top = [S[0], S[1] - low, S[2]];
+  const k = 1 - 0.17 * g + 0.10 * m, low = 1.7 * (1 - g), fore = between(E, W, 0.24), muscleAt = between(S, E, 0.56, [0, 0, 1]), thighAt = between(H, K, 0.42, [0.3 + thigh, 0, 1.6]), calfAt = between(K, A, 0.30, [0.2, 0, -2]), hipAt = [H[0] + 0.4, H[1] - 3, H[2]], top = [S[0], S[1] - low, S[2]];
   return {
     torso([x, y, z]) {
-      const s = Math.abs(x); let d = smin(ellipsoid(x, y, z, 0, 126, -0.8, 15.6 - 1.9 * g, 19, 11.4 - 1.2 * g), ellipsoid(x, y, z, 0, 107.5, 0.4 + f * 1.8, 13.8 - 2.4 * g + f * 3.2, 14, 10 - 1.4 * g + f * 4.6), 6);
-      d = smin(d, ellipsoid(x, y, z, 0, 95.5, -0.4, 16 + g + f * 1.6, 10.5, 11 + f * 1.5), 6); d = smin(d, ellipsoid(s, y, z, 7.2, 92, -5.5, 8.2, 8.6, 7.2), 4);
-      d = smin(d, ellipsoid(s, y, z, 7.2, 132 - 3 * g, 5.4 + 1.3 * g, 8 - g, 6.6, 4.3 + 0.9 * g), 5.5); d = smin(d, cone([s, y, z], [2.5, 149.8, -4], [16 - 1.6 * g, 143.3 - 1.1 * g, -2.2], 3.7 - 0.5 * g, 4.4 - 0.9 * g), 4.5);
+      const s = Math.abs(x); let d = smin(ellipsoid(x, y, z, 0, 126, -0.8, 15.6 - 1.9 * g, 19, 11.4 - 1.2 * g + ribs), ellipsoid(x, y, z, 0, 107.5, 0.4 + f * 1.8, 13.8 - 2.4 * g + f * 3.2, 14, 10 - 1.4 * g + f * 4.6 + belly), 6);
+      d = smin(d, ellipsoid(x, y, z, 0, 95.5, -0.4, 16 + g + f * 1.6, 10.5, 11 + f * 1.5), 6); d = smin(d, ellipsoid(s, y, z, 7.2, 92 - seatLow, -5.5, 8.2 + seat, 8.6 + seat, 7.2 + seat), 4);
+      d = smin(d, ellipsoid(s, y, z, 7.2, 132 - 3 * g - bustLow, 5.4 + 1.3 * g + bust, 8 - g, 6.6, 4.3 + 0.9 * g), 5.5); d = smin(d, cone([s, y, z], [2.5, 149.8, -4], [16 - 1.6 * g, 143.3 - 1.1 * g, -2.2], 3.7 - 0.5 * g, 4.4 - 0.9 * g), 4.5);
+      if (blade > 0) d = smin(d, ellipsoid(s, y, z, 5.5, 137, -4 - blade, 7.5, 10, 5), 5);
+      if (collar > 0) d = smin(d, ellipsoid(x, y, z, 0, 141, collar - 4, 15, 8.5, 6.5), 4);
       return smin(d, ellipsoid(s, y, z, 11.4 - 1.4 * g, 128, -4.5, 5.2, 12, 6.2), 4) - m * 0.4;
     },
     arm(p) {
@@ -39,7 +44,7 @@ export function bodyOf({ feminine: g = 0, weight: f = 0, muscle: m = 0.5 }) {
     },
     leg(p) {
       const s = side(p); let d = smin(cone(s, hipAt, K, 8.5 + f, 5.7), ellipsoid(...s, ...thighAt, 7.4, 16, 7), 4);
-      return smin(smin(d, cone(s, K, A, 5.3, 3.7), 2.5), ellipsoid(...s, ...calfAt, 5.3, 11, 5.2), 3.5);
+      return smin(smin(d, cone(s, K, A, 5.3, 3.7), 2.5), ellipsoid(...s, ...calfAt, 5.3 + calf, 11, 5.2 + calf), 3.5);
     },
   };
 }
@@ -52,3 +57,6 @@ export function slope(d, p, e = 0.12) {
 export function settle(d, p, gap, steps = 5) { let q = p; for (let i = 0; i < steps; i++) { const n = slope(d, q), far = d(q) - gap; q = q.map((v, k) => v - n[k] * far); } return q; }
 /** from에서 way 쪽으로 나가며 거리가 gap이 되는 곳까지의 길이. from은 겉면 안쪽이어야 한다. */
 export function reach(d, from, way, gap, most = 40) { let lo = 0, hi = most; for (let i = 0; i < 20; i++) { const r = (lo + hi) / 2; if (d(from.map((v, k) => v + way[k] * r)) < gap) lo = r; else hi = r; } return lo; }
+
+/** 속옷의 목선. 양수면 목과 가슴 위가 드러난 안쪽이다. human_body.wgsl의 neckline과 같은 셈이다. 단위는 cm다. */
+export const neckline = ([x, y, z]) => smin((y - 145.4) * 0.963 + z * 0.270, 12.2 + 2 * Math.max(y - 150, 0) - Math.hypot(x, z + 1), 5);

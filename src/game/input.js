@@ -23,7 +23,7 @@ export class Input {
     for (const p of navigator.getGamepads?.() ?? []) {
       if (!p?.connected || p.mapping !== 'standard') continue; const stick = (i) => { const a = p.axes[i], b = p.axes[i + 1], l = Math.hypot(a, b); if (l < DEAD) return [0, 0]; const k = Math.min(1, (l - DEAD) / (1 - DEAD)) / l; return [a * k, b * k]; };
       const [mx, my] = stick(0), [tx, ty] = stick(2); x += mx; y -= my; turn[0] -= tx * Math.abs(tx) * 3.0 * dt; turn[1] += ty * Math.abs(ty) * 2.0 * dt; run ||= p.buttons[7]?.value > 0.3 || p.buttons[10]?.pressed; zoom += ((p.buttons[13]?.pressed ? 1 : 0) - (p.buttons[12]?.pressed ? 1 : 0)) * dt * 4;
-      const was = (this.pad ??= {})[p.index] ?? []; const names = { 3: 'KeyF', 9: 'Escape' }; for (const b in names) if (p.buttons[b]?.pressed && !was[b]) pressed.add(names[b]); const busy = !!(mx || my || tx || ty) || p.buttons.some((b) => b.pressed); if (busy && !was.busy) this.any?.(); this.pad[p.index] = Object.assign(p.buttons.map((b) => b.pressed), { busy });
+      const was = (this.pad ??= {})[p.index] ?? []; const names = { 2: 'KeyE', 3: 'KeyF', 9: 'Escape' }; for (const b in names) if (p.buttons[b]?.pressed && !was[b]) pressed.add(names[b]); const busy = !!(mx || my || tx || ty) || p.buttons.some((b) => b.pressed); if (busy && !was.busy) this.any?.(); this.pad[p.index] = Object.assign(p.buttons.map((b) => b.pressed), { busy });
     }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     return this.paused ? { move: [0, 0], run: false, turn: [0, 0], zoom: 0, pressed } : { move: [x, y], run, turn, zoom, pressed };

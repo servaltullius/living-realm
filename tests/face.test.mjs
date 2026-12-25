@@ -8,7 +8,7 @@ import { Mood, lidAt, lidsFor, SHUT, BLINK } from '../src/human/mood.js';
 import { Random } from '../src/core/random.js';
 import { HEAD_AT } from '../src/human/skeleton.js';
 import { bodyOf } from '../src/human/body.js';
-import { HERO } from '../src/human/looks.js';
+import { HERO, BODY } from '../src/human/looks.js';
 import { underArmor } from '../src/human/armor/knight.js';
 import { measured, sampled } from '../src/human/field.js';
 
@@ -42,12 +42,14 @@ function onSheet(view) {
 }
 /** 점에서 꺾인 선까지의 거리. */
 const toLine = ([x, y], line) => { let best = Infinity; for (let i = 0; i + 1 < line.length; i++) { const [a, b] = [line[i], line[i + 1]], d = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((x - a[0]) * d[0] + (y - a[1]) * d[1]) / Math.max(d[0] ** 2 + d[1] ** 2, 1e-9))); best = Math.min(best, Math.hypot(a[0] + d[0] * t - x, a[1] + d[1] * t - y)); } return best; };
-const FACE_ONLY = VERTS.map(([x, y, z]) => !(Math.abs(x) > 6.7 && z < 1.5) && !(z < -1.6 * (y + 8) && y < -8)), OUTLINE = { outlineL: [0, -3], outlineR: [0, -3], chin: [0, -3], profile: [-4, -4], under: [-4, -4] };
+const FACE_ONLY = VERTS.map(([x, y, z]) => !(Math.abs(x) > 6.7 && z < 1.5) && !(z < -1.6 * (y + 8) && y < -8)), OUTLINE = { outlineL: [0, -3], outlineR: [0, -3], chin: [0, -3], jaw: [0, -3], profile: [-4, -4], under: [-4, -4] };
+// 목 앞에 보이는 턱뼈의 가장자리. 턱 밑의 살과 귀 뒤의 목을 뺀다(tools/face/fit.py의 jaw와 같다)
+const JAW_ONLY = VERTS.map(([, y, z], i) => FACE_ONLY[i] && OPEN[i * 4 + 1] / 32767 > -0.7 && !(y < -4.5 && z < (y > -7 ? -0.3 - 0.52 * (y + 4.5) : 1 - 1.886 * (y + 7))));
 /** 선의 점마다 바깥쪽으로 가장 멀리 나간 살이 선에서 벗어난 거리. */
-function beyond(flat, goals, inside) {
+function beyond(flat, goals, inside, flesh = FACE_ONLY) {
   return goals.map((g, i) => {
     const a = goals[Math.max(0, i - 1)], b = goals[Math.min(goals.length - 1, i + 1)], long = Math.hypot(b[0] - a[0], b[1] - a[1]); let out = [(b[1] - a[1]) / long, (a[0] - b[0]) / long]; if ((g[0] - inside[0]) * out[0] + (g[1] - inside[1]) * out[1] < 0) out = out.map((v) => -v);
-    let far = -Infinity; for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const p = T[t + k], q = T[t + (k + 1) % 3]; if (!FACE_ONLY[p] || !FACE_ONLY[q]) continue; const [u, v] = [p, q].map((j) => (flat[j][0] - g[0]) * -out[1] + (flat[j][1] - g[1]) * out[0]); if (u * v >= 0) continue; const s = u / (u - v), [m, n] = [p, q].map((j) => (flat[j][0] - g[0]) * out[0] + (flat[j][1] - g[1]) * out[1]), reach = m + (n - m) * s; if (Math.abs(reach) < 2.5) far = Math.max(far, reach); }
+    let far = -Infinity; for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const p = T[t + k], q = T[t + (k + 1) % 3]; if (!flesh[p] || !flesh[q]) continue; const [u, v] = [p, q].map((j) => (flat[j][0] - g[0]) * -out[1] + (flat[j][1] - g[1]) * out[0]); if (u * v >= 0) continue; const s = u / (u - v), [m, n] = [p, q].map((j) => (flat[j][0] - g[0]) * out[0] + (flat[j][1] - g[1]) * out[1]), reach = m + (n - m) * s; if (Math.abs(reach) < 2.5) far = Math.max(far, reach); }
     return Math.abs(far);
   });
 }
@@ -61,7 +63,7 @@ test('눈꺼풀, 콧구멍, 입술, 귀의 선이 시안의 앞, 비스듬히, �
 });
 
 test('얼굴의 바깥선이 시안의 세 그림과 맞고 좌우가 고르다', () => {
-  for (const [view, lines] of Object.entries(SHEET.lines)) { const flat = onSheet(view); for (const [name, goals] of Object.entries(lines)) { if (!OUTLINE[name]) continue; const off = beyond(flat, goals, view === 'quarter' ? [-1, -3.5] : OUTLINE[name]), mean = off.reduce((s, v) => s + v) / off.length; assert.ok(mean < 0.12 && Math.max(...off) < 0.4, `${view} ${name}: 평균 ${mean.toFixed(3)}, 최대 ${Math.max(...off).toFixed(3)}cm 어긋난다`); } }
+  for (const [view, lines] of Object.entries(SHEET.lines)) { const flat = onSheet(view); for (const [name, goals] of Object.entries(lines)) { if (!OUTLINE[name]) continue; const off = beyond(flat, goals, view === 'quarter' ? [-1, -3.5] : OUTLINE[name], name === 'jaw' ? JAW_ONLY : FACE_ONLY), mean = off.reduce((s, v) => s + v) / off.length; assert.ok(mean < 0.12 && Math.max(...off) < 0.4, `${view} ${name}: 평균 ${mean.toFixed(3)}, 최대 ${Math.max(...off).toFixed(3)}cm 어긋난다`); } }
   const edge = (side, h) => { let far = 0; for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) { const p = T[t + k], q = T[t + (k + 1) % 3], u = VERTS[p][1] - h, v = VERTS[q][1] - h; if (u * v < 0 && FACE_ONLY[p] && FACE_ONLY[q]) far = Math.max(far, side * (VERTS[p][0] + (VERTS[q][0] - VERTS[p][0]) * u / (u - v))); } return far; };
   for (const y of [-1, -3, -5, -7]) assert.ok(Math.abs(edge(1, y) - edge(-1, y)) < 0.3, `눈에서 ${-y}cm 아래의 좌우 ${edge(-1, y).toFixed(2)}, ${edge(1, y).toFixed(2)}cm`);
 });
@@ -136,34 +138,27 @@ test('옷 속의 머리칼은 밖으로 밀려난다', () => {
   assert.ok(now <= was * 0.01, `옷 속에 든 점이 ${was}개에서 ${now}개로만 줄었다`);
 });
 
-test('땋은 머리는 옷에 밀려도 꼬임이 풀리지 않는다', () => {
-  const wall = 6, body = { d: (p) => (p[1] < -9 ? wall - Math.abs(p[2]) : 9) * -1, n: (p) => [0, 0, Math.sign(p[2]) || 1] }, free = face.braids(), pushed = face.braids({ body }), group = face.array('braids.group'), N = free.points, seen = new Map(); let far = 0, loose = 0;
-  assert.ok(free.pts.every(Number.isFinite) && free.strands > 10000); for (let s = 0; s < free.hairs; s++) for (let i = 0; i < N; i++) { // 한 갈래의 같은 자리에 있는 올은 모두 똑같이 밀린다
-    const o = (s * N + i) * 4, d = [0, 1, 2].map((k) => (pushed.pts[o + k] - free.pts[o + k]) * 100), key = group[s] * N + i, first = seen.get(key); if (!first) { seen.set(key, d); far = Math.max(far, Math.hypot(...d)); } else loose = Math.max(loose, Math.hypot(...d.map((v, k) => v - first[k])));
+test('머리는 뒤통수 위쪽에 둥글게 틀려 있고, 귀와 얼굴을 덮지 않으며, 몇 올만 얼굴 옆으로 흘러내린다', () => {
+  const cm = (h, s, i) => [0, 1, 2].map((k) => (h.pts[(s * h.points + i) * 4 + k] - HEAD_AT[k]) * 100), low = (face.tied - HEAD_AT[1]) * 100, all = ['hair', 'wisps'].map((kind) => face.strands(kind)); let ends = 0, loose = 0, fallen = 0, ear = 0, front = 0, dots = 0; const knot = [];
+  assert.ok(low < 0 && low > -5, `묶인 높이 ${low}cm`); for (const h of all) for (let s = 0; s < h.strands; s++) {
+    const end = cm(h, s, h.points - 1); ends++; if (end[1] < low) { loose++; if (end[2] > 0) fallen++; }
+    for (let i = 0; i < h.points; i++) { const [x, y, z] = cm(h, s, i); dots++; if (Math.abs(x) > 7.6 && y < 1 && y > -4 && z > -2 && z < 1) ear++; if (Math.abs(x) < 4.4 && y < 3.6 && z > 5) front++; if (y > 5 && z < -9.5) knot.push([x, y, z]); }
   }
-  assert.ok(far > 0.5, `벽에 밀린 거리가 ${far.toFixed(2)}cm뿐이다`); assert.ok(loose < 0.001, `한 갈래의 올이 ${loose.toFixed(3)}cm 어긋났다`);
-});
-
-test('은 장식은 땋은 머리를 두르고, 옷에 밀리거나 바람에 흔들려도 그 자리에 붙어 있다', () => {
-  const wall = 6, body = { d: (p) => (p[1] < -9 ? wall - Math.abs(p[2]) : 9) * -1, n: (p) => [0, 0, Math.sign(p[2]) || 1] }, group = face.array('braids.group'); let rings = 0;
-  for (const h of [face.braids(), face.braids({ body })]) {
-    const N = h.points, at = (s, i) => [0, 1, 2].map((k) => h.pts[(s * N + i) * 4 + k] * 100), sway = (s) => h.info[s * 4 + 3]; assert.ok(h.strands > h.hairs, '은 장식이 없다');
-    for (let s = 0; s < h.hairs; s += 97) assert.ok(h.info[s * 4 + 2] < 1, '머리칼이 은실로 그려진다');
-    for (let s = h.hairs; s < h.strands; s++) {
-      assert.ok(h.info[s * 4 + 2] >= 1, '은실이 머리칼로 그려진다'); const loop = Array.from({ length: N }, (_, i) => at(s, i)), mid = [0, 1, 2].map((k) => loop.reduce((t, p) => t + p[k], 0) / N), size = Math.min(...loop.map((p) => Math.hypot(...p.map((v, k) => v - mid[k]))));
-      // 가장 가까운 땋은 머리의 줄과 그 줄이 그 높이에서 바람에 흔들리는 만큼
-      let near = { gap: 9 }; for (let q = 0; q < h.hairs; q += 5) for (let i = 0; i < N; i += 1) { const p = at(q, i), gap = Math.hypot(...p.map((v, k) => v - mid[k])); if (gap < near.gap) near = { gap, i, q }; }
-      const line = [], turn = group[near.q]; for (let q = 0; q < h.hairs; q++) if (group[q] === turn) line.push(at(q, near.i)); const heart = [0, 1, 2].map((k) => line.reduce((t, p) => t + p[k], 0) / line.length), off = Math.hypot(...heart.map((v, k) => v - mid[k]));
-      assert.ok(Math.abs(sway(s) - (near.i / (N - 1)) ** 2 * sway(near.q)) < 0.03, `은실이 땋은 머리와 따로 흔들린다: ${sway(s).toFixed(3)}`);
-      if (size > 0.45) { rings++; assert.ok(off < 0.3, `고리의 가운데가 땋은 머리에서 ${off.toFixed(2)}cm 벗어났다`); const inside = line.filter((p) => Math.hypot(...p.map((v, k) => v - heart[k])) < size + 0.12).length / line.length; assert.ok(inside > 0.85, `땋은 머리의 ${((1 - inside) * 100).toFixed(0)}%가 고리를 뚫는다`); } else assert.ok(near.gap < 0.6, `매듭이 머리에서 ${near.gap.toFixed(2)}cm 떠 있다`);
-    }
-  }
-  assert.ok(rings >= 18, `고리의 은실이 ${rings}개뿐이다`);
+  assert.ok(loose < 0.01 * ends, `묶이지 않은 올 ${loose}/${ends}`); assert.ok(fallen >= 20 && fallen < 150, `얼굴 옆으로 흘러내린 올 ${fallen}`); assert.ok(ear < 0.002 * dots, `귀를 덮은 점 ${ear}`); assert.equal(front, 0, '얼굴 앞을 가리는 올이 있다');
+  const size = [0, 1].map((k) => { const v = knot.map((p) => p[k]).sort((a, b) => a - b); return v[Math.floor(v.length * 0.99)] - v[Math.floor(v.length * 0.01)]; }); assert.ok(size.every((v) => v > 6 && v < 12), `튼 머리의 너비와 높이 ${size.map((v) => v.toFixed(1))}cm`);
 });
 
 test('목과 어깨의 살은 갑옷 속에 머문다', () => {
   const at = HEAD_AT.map((v) => v * 100), { torso } = bodyOf(HERO.shape), flesh = sampled(measured((q) => torso(q.map((v, k) => v + at[k])) + 0.2)), under = underArmor(HERO.shape, at), l = open(), outside = (p) => { let worst = 0; for (let i = 0; i < p.length; i += 3) { const c = [0, 1, 2].map((k) => p[i + k] * 100 - at[k]); if (c[1] > -26 && c[1] < -13) worst = Math.max(worst, under.d(c)); } return worst; };
-  l.fit(flesh, under); assert.ok(outside(P) > 1, '맞추기 전에도 살이 갑옷 속에 있어 시험이 되지 않는다'); assert.ok(outside(l.points) < 0.35, `살이 한계를 ${outside(l.points).toFixed(2)}cm 넘었다`);
+  l.fit(flesh, { under }); assert.ok(outside(P) > 1, '맞추기 전에도 살이 갑옷 속에 있어 시험이 되지 않는다'); assert.ok(outside(l.points) < 0.35, `살이 한계를 ${outside(l.points).toFixed(2)}cm 넘었다`);
+});
+
+test('목 앞선은 턱 밑에서 빗장뼈 사이까지 곧게 내려간다', () => { // 몸통에 윗가슴이 모자라면 목 밑동의 살이 뒤로 끌려가 얼굴만 앞으로 빠져 보인다
+  const dent = (collar) => {
+    const at = HEAD_AT.map((v) => v * 100), { torso } = bodyOf({ ...BODY.shape, form: { ...BODY.shape.form, collar } }), l = open(), front = {}; l.fit(sampled(measured((q) => torso(q.map((v, k) => v + at[k])))), { bare: true });
+    for (let i = 0; i < l.points.length; i += 3) if (Math.abs(l.points[i]) < 0.01 && l.points[i + 2] > -0.04) { const y = Math.round(l.points[i + 1] * 100); front[y] = Math.max(front[y] ?? -9, l.points[i + 2] * 100); } return front[152] - Math.min(...[146, 147, 148, 149, 150].map((y) => front[y] ?? 9));
+  };
+  const now = dent(BODY.shape.form.collar), bare = dent(0); assert.ok(now < 1, `목 밑동이 턱 밑보다 ${now.toFixed(1)}cm 뒤로 들어갔다`); assert.ok(bare > 1.5, `윗가슴을 채우지 않아도 통과한다(${bare.toFixed(1)}cm)`);
 });
 
 test('목과 가슴의 살이 몸에 맞게 옮겨 가고 얼굴은 그대로 있다', () => {
@@ -194,16 +189,11 @@ test('서 있는 얼굴도 굳어 있지 않고, 부위가 저마다의 때에 �
 
 test('뛰면 입이 벌어지고 숨에 맞춰 콧구멍이 움직인다', () => { const calm = [], hard = [], nose = []; live(30, { effort: 0 }, (o) => calm.push(o.jaw)); live(30, { effort: 1 }, (o, t) => { if (t > 3) { hard.push(o.jaw); nose.push(o.nostril); } }); assert.equal(Math.max(...calm), 0); assert.ok(Math.min(...hard) > 0.05); assert.ok(Math.max(...nose) - Math.min(...nose) > 0.2); });
 
-test('가르마는 두피가 띠로 드러나지 않게 두 겹 넘게 덮여 있고, 이마 선에서 난 잔머리만 뿌리가 가늘다', () => {
-  const hair = face.strands('hair', { wide: HERO.hair.wide, sprout: 0.2 }), cover = new Float32Array(9); let thin = 0, seam = 0; // 앞에서 정수리까지 4cm, 가르마 양옆 0.9cm를 0.2cm씩 나눈 줄마다 올의 넓이가 몇 겹인가
+test('정수리는 두피가 띠로 드러나지 않게 두 겹 넘게 덮여 있고, 이마 선에서 난 잔머리만 뿌리가 가늘다', () => {
+  const hair = face.strands('hair', { wide: HERO.hair.wide, sprout: 0.2 }), cover = new Float32Array(9); let thin = 0, seam = 0; // 앞에서 정수리까지 4cm, 가운데 양옆 0.9cm를 0.2cm씩 나눈 줄마다 올의 넓이가 몇 겹인가
   for (let s = 0; s < hair.strands; s++) {
     const at = (i) => [0, 1, 2].map((k) => (hair.pts[(s * hair.points + i) * 4 + k] - HEAD_AT[k]) * 100), width = (i) => (hair.pts[(s * hair.points + i) * 4 + 3] % 1) * hair.info[s * 4 + 1] * 100, root = at(0); if (root[1] < 5 || root[2] < 2 || root[2] > 6 || Math.abs(root[0]) > 1) continue; seam++; if (hair.pts[s * hair.points * 4 + 3] % 1 < 0.5) thin++;
     for (let i = 0; i < 4; i++) { const p = at(i), q = at(i + 1), long = Math.hypot(...q.map((v, k) => v - p[k])), n = Math.ceil(long / 0.05); for (let j = 0; j < n; j++) { const t = (j + 0.5) / n, c = Math.floor((p[0] + (q[0] - p[0]) * t) / 0.2 + 4.5); if (c >= 0 && c < 9) cover[c] += ((long / n) * (width(i) * (1 - t) + width(i + 1) * t)) / (0.2 * 4); } }
   }
-  assert.ok(Math.min(...cover) > 2, `가르마를 덮은 겹 ${[...cover].map((x) => x.toFixed(1))}`); assert.ok(thin < 0.1 * seam, `가르마에서 뿌리가 가는 올 ${thin}/${seam}`);
-});
-
-test('땋은 머리에 물린 머리끝은 모두 묶인 높이보다 위에 있어, 달려도 땋은 머리를 떠나지 않는다', () => {
-  const hair = face.strands('hair'), { tied } = face.braids(); let held = 0, near = 0; for (let s = 0; s < hair.strands; s++) { const o = ((s + 1) * hair.points - 1) * 4, end = hair.pts[o + 1]; if (end > tied) held++; else if (end > tied - 0.08 && hair.pts[o + 2] < HEAD_AT[2]) near++; } // 귀 앞으로 흘린 가닥은 물리지 않는다
-  assert.ok(tied > HEAD_AT[1] - 0.08 && tied < HEAD_AT[1], `묶인 높이 ${tied.toFixed(3)}m`); assert.ok(held > 0.3 * hair.strands, `물린 가닥 ${held}`); assert.ok(near < 0.003 * hair.strands, `묶인 높이 바로 아래에서 끝난 가닥 ${near}`);
+  assert.ok(Math.min(...cover) > 2, `정수리를 덮은 겹 ${[...cover].map((x) => x.toFixed(1))}`); assert.ok(thin < 0.1 * seam, `정수리에서 뿌리가 가는 올 ${thin}/${seam}`);
 });

@@ -2,39 +2,44 @@
 //   node --test tests/motion.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Pose, BONE, REST } from '../src/human/skeleton.js';
+import { Pose, BONE, REST, HEAD_AT } from '../src/human/skeleton.js';
 import { Motion } from '../src/human/motion.js';
+import { Act } from '../src/human/act.js';
 import { HERO, FOLK } from '../src/human/looks.js';
 import { RUN, WALK } from '../src/game/player.js';
 import { add, sub, mul, norm, quatConj, quatRotate, wrapAngle } from '../src/core/math.js';
 
 const SOLE = 0.012 - REST[BONE.footL][1], BALL = sub(REST[BONE.toeL], REST[BONE.footL]), POINTS = [['foot', [0, SOLE, -0.052]], ['foot', [BALL[0], SOLE, BALL[2]]], ['toe', [0.004, SOLE - BALL[1], 0.078]]]; // 뒤꿈치, 앞꿈치, 발끝
+/** 그 사람의 체형을 갖춘 뼈대. 살과 옷은 없다. */
+const bodied = (look) => ({ pose: new Pose().fit(look), scale: look.scale, position: [0, 0, 0] });
+/** 발바닥의 세 점. 체형에 따라 발의 길이가 다르다. */
+const soles = ({ pose }) => { const g = pose.girth(BONE.footL); return POINTS.map(([bone, p]) => [bone, [p[0] * g, p[1], p[2] * g]]); };
 const ramp = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a))), straight = (v) => () => ({ v: [0, v], yaw: 0 }), flat = () => 0;
 const WALKS = {
   걷기: [straight(1.35)], '느린 걸음': [straight(0.85)], 달리기: [straight(RUN)], 비탈: [straight(1.35), (x, z) => 0.18 * z], '돌며 걷기': [(t) => ({ v: [Math.sin(0.6 * t) * 1.35, Math.cos(0.6 * t) * 1.35], yaw: 0.6 * t })],
   '뛰다 멈추기': [(t) => ({ v: [0, 1.35 * ramp(t, 1, 1.5) + 2.95 * ramp(t, 3, 3.8) - 4.3 * ramp(t, 5, 5.9)], yaw: 0 })], '제자리에서 돌기': [(t) => ({ v: [0, 0], yaw: 1.6 * ramp(t, 3, 4) - 2.4 * ramp(t, 5.5, 6.5) })],
 };
 
-/** 디딘 발에서 땅에 닿은 점이 한 장에 가장 많이 움직인 거리(mm)와 디딘 장의 수. 발은 뒤꿈치에서 발끝으로 구르므로 닿은 점 가운데 가장 덜 움직인 것을 본다. drift는 몸을 일부러 미는 양(m)이다. */
+/** 디딘 발에서 땅에 닿은 점이 한 장에 가장 많이 움직인 거리(mm)와 디딘 장의 수, 가장 낮은 점이 땅에서 뜬 가장 큰 높이(mm). 발은 뒤꿈치에서 발끝으로 구르므로 닿은 점 가운데 가장 덜 움직인 것을 본다. drift는 몸을 일부러 미는 양(m)이다. */
 function slip(look, [plan, ground = flat], drift = 0) {
-  const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...look.motion }), pos = [0, 0, 0], was = []; let most = 0, planted = 0;
+  const person = bodied(look), motion = new Motion(person, { seed: 3, ...look.motion }), pos = [0, 0, 0], was = [], sole = soles(person); let most = 0, planted = 0, air = 0;
   for (let i = 0; i < 480; i++) {
     const { v, yaw } = plan(i / 60); pos[0] += v[0] / 60; pos[2] += v[1] / 60; pos[1] = ground(pos[0], pos[2]); motion.update(1 / 60, { pos: [...pos], vel: v, yaw, ground }); person.pose.solve(); const shown = [pos[0] + drift * i, pos[1], pos[2]];
     ['L', 'R'].forEach((S, k) => {
-      const at = POINTS.map(([bone, p]) => add(shown, mul(add(person.pose.worldP[BONE[bone + S]], quatRotate(person.pose.worldQ[BONE[bone + S]], S === 'L' ? p : [-p[0], p[1], p[2]])), look.scale))), before = was[k]; if (motion.feet[k].swing) { was[k] = null; return; } was[k] = at; if (!before || i < 60) return;
+      const at = sole.map(([bone, p]) => add(shown, mul(add(person.pose.worldP[BONE[bone + S]], quatRotate(person.pose.worldQ[BONE[bone + S]], S === 'L' ? p : [-p[0], p[1], p[2]])), look.scale))), before = was[k]; if (motion.feet[k].swing) { was[k] = null; return; } was[k] = at; if (!before || i < 60) return; air = Math.max(air, Math.min(...at.map((p) => p[1] - ground(p[0], p[2]))) * 1000);
       const moved = at.map((p, n) => (p[1] - ground(p[0], p[2]) < 0.022 ? Math.hypot(p[0] - before[n][0], p[2] - before[n][2]) * 1000 : Infinity)); planted++; most = Math.max(most, Math.min(...moved));
     });
   }
-  return { most, planted };
+  return { most, planted, air };
 }
 
 test('걷고 뛰고 돌고 멈춰도 디딘 발이 미끄러지지 않는다', () => {
-  for (const [who, look] of [['주인공', HERO], ...Object.entries(FOLK)]) for (const [name, walk] of Object.entries(WALKS)) { const { most, planted } = slip(look, walk); assert.ok(planted > 60, `${who} ${name}: 디딘 장이 ${planted}개뿐이다`); assert.ok(most < 0.5, `${who} ${name}: 닿은 점이 한 장에 ${most.toFixed(2)}mm 미끄러진다`); }
+  for (const [who, look] of [['주인공', HERO], ...Object.entries(FOLK)]) for (const [name, walk] of Object.entries(WALKS)) { const { most, planted, air } = slip(look, walk); assert.ok(planted > 60, `${who} ${name}: 디딘 장이 ${planted}개뿐이다`); assert.ok(air < 14, `${who} ${name}: 디딘 발이 땅에서 ${air.toFixed(1)}mm 뜬다`); assert.ok(most < 0.5, `${who} ${name}: 닿은 점이 한 장에 ${most.toFixed(2)}mm 미끄러진다`); }
 });
 
 /** 흔드는 아래팔의 겉이 골반 둘레에서 떨어진 가장 가까운 거리(cm). 음수면 파고든 것이다. 골반은 옆으로 17.6cm, 앞뒤로 13.5cm인 타원으로 보고 살집만큼 키운다. */
 function besideHips(look, [plan, ground = flat]) {
-  const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...look.motion }), pos = [0, 0, 0], stout = (look.shape.weight ?? 0) * 2; let near = Infinity;
+  const person = bodied(look), motion = new Motion(person, { seed: 3, ...look.motion }), pos = [0, 0, 0], stout = (look.shape.weight ?? 0) * 2; let near = Infinity;
   for (let i = 0; i < 480; i++) {
     const { v, yaw } = plan(i / 60); pos[0] += v[0] / 60; pos[2] += v[1] / 60; pos[1] = ground(pos[0], pos[2]); motion.update(1 / 60, { pos: [...pos], vel: v, yaw, ground }); person.pose.solve(); const { worldP, worldQ } = person.pose, back = quatConj(worldQ[BONE.hips]), inHips = (b) => add(quatRotate(back, sub(worldP[BONE[b]], worldP[BONE.hips])), REST[BONE.hips]).map((q) => q * 100);
     for (const S of ['L', 'R']) { const E = inHips(`fore${S}`), W = inHips(`hand${S}`); for (let u = 0; u <= 1.3; u += 0.1) { const p = E.map((a, k) => a + (W[k] - a) * u); if (p[1] < 100 && p[1] > 82) near = Math.min(near, (Math.hypot(p[0] / (17.6 + stout), (p[2] + 0.8) / (13.5 + stout)) - 1) * (17.6 + stout) - 5 + 1.4 * Math.min(u, 1)); } }
@@ -46,11 +51,20 @@ test('흔드는 팔이 골반을 파고들지 않는다', () => {
   for (const [who, look] of [['주인공', HERO], ...Object.entries(FOLK)]) for (const name of ['걷기', '느린 걸음', '달리기', '돌며 걷기', '뛰다 멈추기']) { const near = besideHips(look, WALKS[name]); assert.ok(near > -1, `${who} ${name}: 팔이 골반을 ${(-near).toFixed(1)}cm 파고든다`); }
 });
 
+test('앉은 손은 무릎 위의 정한 자리에 닿고, 시선은 제 눈높이에서 나간다', () => { // 팔과 몸통의 길이는 체형마다 다르다
+  for (const [who, look] of [['주인공', HERO], ...Object.entries(FOLK)]) {
+    const person = bodied(look), motion = new Motion(person, { seed: 3, ...look.motion }), act = new Act({ side: 1, seed: 3 }), sit = { pos: [0, 0.46, -0.5] }; act.set({ sit: true }); motion.place([0, 0, 0], 0, flat);
+    for (let i = 0; i < 360; i++) motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 0, ground: flat, sit, act: (...a) => act.apply(...a) }); person.pose.solve(); const { worldP: P, worldQ: Q, headSize } = person.pose;
+    for (const [i, S] of ['L', 'R'].entries()) { const off = Math.hypot(...sub(P[BONE[`hand${S}`]], motion.arms[i].hand)) * 100; assert.ok(off < 0.5, `${who}: ${S === 'L' ? '왼' : '오른'}손목이 정한 자리에서 ${off.toFixed(1)}cm 벗어났다`); }
+    const eyes = add(P[BONE.head], quatRotate(Q[BONE.head], mul(sub(HEAD_AT, REST[BONE.head]), headSize))), high = (eyes[1] - P[BONE.hips][1] - motion.eyesUp) * 100; assert.ok(Math.abs(high) < 2.5, `${who}: 눈높이를 ${high.toFixed(1)}cm 틀리게 본다`);
+  }
+});
+
 test('일부러 밀면 미끄러진 만큼 잡아낸다', () => { const { most } = slip(HERO, WALKS.걷기, 0.001); assert.ok(Math.abs(most - 1) < 0.05, `1mm를 밀었는데 ${most.toFixed(2)}mm로 쟀다`); });
 
 /** 초속 v로 곧게 달리는 팔다리와 가슴의 각(도). 앞이 +다. 다리와 어깨는 왼쪽이고, 주기는 왼발이 닿은 때가 0이다. jolt는 무릎각이 1/60초 사이에 꺾인 정도다. */
 function runForm(look, v) {
-  const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...look.motion }), D = 180 / Math.PI, H = 240, rows = [], knees = []; let z = 0, was = true, land = null, off = null;
+  const person = bodied(look), motion = new Motion(person, { seed: 3, ...look.motion }), D = 180 / Math.PI, H = 240, rows = [], knees = []; let z = 0, was = true, land = null, off = null;
   for (let i = 0; i < H * 5; i++) {
     z += v / H; motion.update(1 / H, { pos: [0, 0, z], vel: [0, v], yaw: 0, ground: flat }); person.pose.solve(); if (i < H * 2) continue;
     const P = (b) => person.pose.worldP[BONE[b]], ahead = (a, b) => Math.atan2(b[2] - a[2], a[1] - b[1]) * D, chest = person.pose.worldQ[BONE.chest], up = quatRotate(chest, [0, 1, 0]), inChest = (s) => quatRotate(quatConj(chest), sub(P('fore' + s), P('arm' + s))), upper = inChest('L'), right = inChest('R'), a = sub(P('foreL'), P('armL')), b = sub(P('handL'), P('foreL')), thigh = ahead(P('thighL'), P('shinL'));
@@ -70,7 +84,7 @@ test('달리는 자세가 실제로 달리는 사람의 범위 가까이에 든�
 });
 
 test('걷는 동안 머리가 좌우로 크게 휘둘리지 않는다', () => { // 사람의 머리는 골반과 가슴보다 덜 움직인다
-  const person = { pose: new Pose(), scale: HERO.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...HERO.motion }), H = 120, x = [], wide = []; let z = 0, last = 0;
+  const person = bodied(HERO), motion = new Motion(person, { seed: 3, ...HERO.motion }), H = 120, x = [], wide = []; let z = 0, last = 0;
   for (let i = 0; i < H * 14; i++) {
     z += 1.45 / H; motion.update(1 / H, { pos: [0, 0, z], vel: [0, 1.45], yaw: 0, ground: flat }); person.pose.solve(); if (i < H * 3) { last = motion.phase; continue; }
     if (motion.phase < last - 0.5) { if (x.length > H * 0.5) { const slope = (x.at(-1) - x[0]) / x.length, d = x.map((v, k) => v - slope * k); wide.push((Math.max(...d) - Math.min(...d)) * 100 * HERO.scale); } x.length = 0; } last = motion.phase; x.push(person.pose.worldP[BONE.head][0]);
@@ -85,7 +99,7 @@ for (const v of [RUN * 0.6, 3.4, RUN]) test(`초속 ${v.toFixed(1)}m로 달릴 �
 
 /** 초속 v로 달리며 turn(라디안/초)으로 돌거나 ground 위를 달릴 때 장마다 뼈대를 돌려준다. 방향은 게임처럼 -π와 π 사이로 접는다. */
 function* running(v, turn, ground = flat) {
-  const person = { pose: new Pose(), scale: HERO.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...HERO.motion }); let x = 0, z = 0, yaw = 0;
+  const person = bodied(HERO), motion = new Motion(person, { seed: 3, ...HERO.motion }); let x = 0, z = 0, yaw = 0;
   for (let i = 0; i < 360; i++) {
     if (i > 60) yaw = wrapAngle(yaw + turn / 60); const vel = [Math.sin(yaw) * v, Math.cos(yaw) * v], pos = [x += vel[0] / 60, ground(x, z), z += vel[1] / 60]; motion.update(1 / 60, { pos, vel, yaw, ground }); person.pose.solve(); if (i < 60) continue;
     yield { yaw, feet: motion.feet, seen: (b) => { const p = person.pose.worldP[BONE[b]]; return [p[0] * Math.cos(yaw) - p[2] * Math.sin(yaw), p[1], p[0] * Math.sin(yaw) + p[2] * Math.cos(yaw)]; } }; // seen은 도는 몸에서 본 자리(왼쪽, 위, 앞)
@@ -108,7 +122,7 @@ for (const [name, v, turn, ground] of [['급히 왼쪽으로 돌 때', RUN, 3.4]
  */
 function overStep(v, ground) {
   const seen = { tilt: 0, leap: 0, rise: 0, splay: 0, sunk: 0 }, k = HERO.scale, sole = [[0, -0.09, -0.05], [0, -0.09, 0.13]]; let stand = 0; for (let n = 0; n < 42; n++) {
-    const person = { pose: new Pose(), scale: k, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...HERO.motion }), was = [], stood = [0, 0]; let z = -6 - n * 0.07, y = ground(0, z), wide = false;
+    const person = bodied(HERO), motion = new Motion(person, { seed: 3, ...HERO.motion }), was = [], stood = [0, 0]; let z = -6 - n * 0.07, y = ground(0, z), wide = false;
     while (z < 3) { z += v / 60; y += (ground(0, z) - y) * 0.3; motion.update(1 / 60, { pos: [0, y, z], vel: [0, v], yaw: 0, ground }); person.pose.solve(); const { worldP: P, worldQ: Q } = person.pose;
       ['L', 'R'].forEach((S, i) => { const ankle = mul(P[BONE['foot' + S]], k), toward = quatRotate(Q[BONE['foot' + S]], [0, 0, 1]), swing = !!motion.feet[i].swing; stood[i] = swing ? 0 : stood[i] + 1; if (z > -3.5) {
         if (stood[i] > 0 && stood[i] < 5) seen.tilt = Math.max(seen.tilt, Math.asin(toward[1]) * 180 / Math.PI); if (was[i]) seen.leap = Math.max(seen.leap, Math.hypot(...sub(ankle, was[i])) * 100); if (was[i] && swing) seen.rise = Math.max(seen.rise, (ankle[1] - was[i][1]) * 100);
@@ -125,7 +139,7 @@ for (const [name, ground] of [['낮은 턱을 오를', stairs(0.10, 1)], ['턱�
 
 /** 90초 동안 가만히 선 몸을 잰다(cm와 도). stand는 한쪽에 기댄 장의 값이고, jolt는 관절이 1/60초 사이에 튄 거리(mm)다. */
 function standing(look, ground = flat) {
-  const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 3, ...look.motion }), rows = [], D = 180 / Math.PI, names = ['hips', 'chest', 'head', 'handL', 'handR', 'shinL', 'shinR']; let a, b, jolt = 0, steps = 0; motion.onStep = () => steps++; const sides = new Set();
+  const person = bodied(look), motion = new Motion(person, { seed: 3, ...look.motion }), rows = [], D = 180 / Math.PI, names = ['hips', 'chest', 'head', 'handL', 'handR', 'shinL', 'shinR']; let a, b, jolt = 0, steps = 0; motion.onStep = () => steps++; const sides = new Set();
   for (let i = 0; i < 90 * 60; i++) {
     motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 0, ground }); person.pose.solve(); const P = (n) => person.pose.worldP[BONE[n]], now = names.map((n) => [...P(n)]); if (a && i > 60) now.forEach((p, k) => { jolt = Math.max(jolt, Math.hypot(...sub(sub(p, b[k]), sub(b[k], a[k]))) * 1000); }); a = b; b = now;
     if (!motion.settled || Math.abs(motion.s.shift.x) < 0.9 || motion.feet.some((f) => f.swing)) continue;
@@ -145,7 +159,7 @@ test('주인공은 가만히 서면 한쪽 다리에 기대고, 발을 옮기지
 
 test('멈출 때마다 같은 발만 앞에 두지 않는다', () => {
   for (const [name, look] of [['주인공', HERO], ...Object.entries(FOLK)]) {
-    const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed: 5, ...look.motion }), led = { L: 0, R: 0 }, pos = [0, 0, 0]; let v = 0;
+    const person = bodied(look), motion = new Motion(person, { seed: 5, ...look.motion }), led = { L: 0, R: 0 }, pos = [0, 0, 0]; let v = 0;
     for (let i = 0, t = 0; i < 160 * 60; i++, t += 1 / 60) { const go = t % 8 < 2.4 + (Math.floor(t / 8) % 5) * 0.13; v += Math.max(-4 / 60, Math.min(4 / 60, (go ? 1.35 : 0) - v)); pos[2] += v / 60; motion.update(1 / 60, { pos: [...pos], vel: [0, v], yaw: 0, ground: flat }); if ((i + 1) % 480) continue; person.pose.solve(); led[person.pose.worldP[BONE.footL][2] > person.pose.worldP[BONE.footR][2] ? 'L' : 'R']++; }
     assert.ok(led.L >= 3 && led.R >= 3, `${name}: 스무 번 멈추는 동안 앞에 둔 발이 왼발 ${led.L}번, 오른발 ${led.R}번이다`);
   }
@@ -154,7 +168,7 @@ test('멈출 때마다 같은 발만 앞에 두지 않는다', () => {
 test('제자리에서 좌우로 빠르게 돌아도 고쳐 딛는 발이 튀지 않는다', () => { // 발이 떠 있을 때 기댈 다리를 바꾸면 디딜 자리가 한 장에 6~12cm 옮겨 간다
   const names = ['footL', 'footR', 'shinL', 'shinR'];
   for (const [name, look] of [['주인공', HERO], ...Object.entries(FOLK)]) for (const [land, ground] of [['평지', flat], ['옆으로 기운 땅', (x) => 0.12 * x]]) for (const seed of [3, 5]) {
-    const person = { pose: new Pose(), scale: look.scale, position: [0, 0, 0] }, motion = new Motion(person, { seed, ...look.motion }); let a, b, jolt = 0;
+    const person = bodied(look), motion = new Motion(person, { seed, ...look.motion }); let a, b, jolt = 0;
     for (let i = 0; i < 45 * 60; i++) { const t = i / 60; motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 1.6 * Math.sin(t * 0.9) * Math.min(1, Math.max(0, t - 3)), ground }); person.pose.solve(); const now = names.map((n) => [...person.pose.worldP[BONE[n]]]); if (a && i > 60) now.forEach((p, k) => { jolt = Math.max(jolt, Math.hypot(...sub(sub(p, b[k]), sub(b[k], a[k]))) * 1000); }); a = b; b = now; }
     assert.ok(jolt < 30, `${name} ${land}(씨 ${seed}): 다리가 한 장에 ${jolt.toFixed(0)}mm 튄다`);
   }

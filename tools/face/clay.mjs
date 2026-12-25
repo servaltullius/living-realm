@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { Likeness } from '../../src/human/likeness.js';
 import { HEAD_AT } from '../../src/human/skeleton.js';
 
-const rad = Math.PI / 180, NOD = 5 * rad;
+const rad = Math.PI / 180, NOD = 3.6 * rad;
 export const VIEWS = { front: 0, quarter: 24, half: 50, side: 90 };
 const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 /** 시안의 빛. 왼쪽 위 앞에서 크게 비추고 둘레가 고르게 밝다 */

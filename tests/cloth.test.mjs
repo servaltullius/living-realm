@@ -4,12 +4,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Person } from '../src/human/person.js';
 import { Motion } from '../src/human/motion.js';
+import { Act } from '../src/human/act.js';
 import { Wear } from '../src/human/wear.js';
 import { HERO } from '../src/human/looks.js';
 import { BONE, BONES, REST, FINGERS, HAND_AXES, skinWeights } from '../src/human/skeleton.js';
 import { SWORD, toHung, carried } from '../src/human/belt.js';
 import { bodyOf } from '../src/human/body.js';
 import { NOWHERE, TRAVELLER } from './dressed.mjs';
+import { forgeKnight } from '../src/human/armor/knight.js';
+import { STUFF } from '../src/human/armor/forge.js';
 import { buildBuildings } from '../src/world/buildings.js';
 import { buildProps } from '../src/world/props.js';
 import { buildTrees } from '../src/world/trees.js';
@@ -21,6 +24,8 @@ import { Village } from '../src/sim/village.js';
 import { RUN } from '../src/game/player.js';
 import { quatConj, quatRotate } from '../src/core/math.js';
 
+/** 뼈 bone을 따르는 자리 w(m)를 쉬는 자세의 자리(cm)로 되돌린다. 체형 때문에 뼈마다 굵기와 길이의 배율이 다르다. */
+const unposed = (M, bone, w) => { const o = BONE[bone] * 12, d = [0, 1, 2].map((r) => w[r] - M[o + r * 4 + 3]); return [0, 1, 2].map((q) => 100 * (M[o + q] * d[0] + M[o + 4 + q] * d[1] + M[o + 8 + q] * d[2]) / (M[o + q] ** 2 + M[o + 4 + q] ** 2 + M[o + 8 + q] ** 2)); };
 const flat = () => 0; let clock = 0;
 const wind = (x, y, z, w) => { const k = 0.55 + 0.75 * noise2(clock * 0.55, x * 0.05 + z * 0.05, 11); w[0] = 0.75 * k; w[1] = 0; w[2] = -0.66 * k; }, air = { wind, floor: flat }; // 게임의 바람처럼 세졌다 약해진다
 
@@ -44,6 +49,31 @@ function flick(seconds, start) {
   for (let n = 0; n < seconds * 60; n++) { clock += dt; v += (RUN - v) * Math.min(1, dt * 5); pos[2] += v * dt; motion.update(dt, { pos: [...pos], vel: [0, v], yaw: 0, ground: flat }); person.update(dt, air); const now = ends.map((k) => x[k]); if (was && n > 120) out.push(Math.max(...now.map((u, i) => Math.abs(u - was[i]))) / dt); was = now; }
   return out;
 }
+
+/** 빠르기 speed(m/s)로 갈 때 기사의 치마가 엇갈린 허리띠 겉으로 나온 가장 큰 거리(cm). 골반에서 본 방향과 높이마다 띠와 천의 바깥 반지름을 견준다. */
+function overBelt(speed) {
+  const person = new Person(NOWHERE, HERO); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); const motion = new Motion(person, { seed: 3, ...HERO.motion }), { cloth } = person.wear.sheets[0], { cols } = cloth, straps = new Set(['hips', 'spine', 'thighL', 'thighR'].map((n) => BONE[n])), pos = [0, 0, 0]; let most = -Infinity;
+  const belt = forgeKnight(HERO.shape).verts.filter((v) => Object.keys(STUFF)[v.mat] === 'strap' && v.p[1] > 94 && v.p[1] < 105 && v.w.every(([b]) => straps.has(b))); assert.ok(belt.length > 500, `허리띠의 점이 ${belt.length}개뿐이다`); motion.place(pos, 0, flat);
+  for (let i = 0; i < 240; i++) {
+    pos[2] += speed / 60; clock += 1 / 60; motion.update(1 / 60, { pos: [...pos], vel: [0, speed], yaw: 0, ground: flat }); person.update(1 / 60, air); if (i < 120 || i % 10) continue;
+    const M = person.pose.matrices, ring = new Map(), cell = (w) => { const [x, y, z] = unposed(M, 'hips', w); return [`${Math.round(Math.atan2(x, z + 1) * 30 / Math.PI)},${Math.round(y)}`, Math.hypot(x, z + 1)]; }, put = (b, q) => [0, 4, 8].map((r) => M[b * 12 + r] * q[0] + M[b * 12 + r + 1] * q[1] + M[b * 12 + r + 2] * q[2] + M[b * 12 + r + 3]);
+    for (const v of belt) { const at = [0, 0, 0]; for (const [b, k] of v.w) put(b, v.p.map((x) => x / 100)).forEach((x, r) => { at[r] += k * x; }); const [k, r] = cell(at); ring.set(k, Math.max(ring.get(k) ?? 0, r)); }
+    const dot = (j, c) => cloth.x.subarray((j * cols + (c % cols)) * 3); for (let j = 0; j < 5; j++) for (let c = 0; c < cols; c++) for (let n = 0; n < 16; n++) { const u = (n % 4) / 4, t = Math.floor(n / 4) / 4, [a, b, d, e] = [dot(j, c), dot(j, c + 1), dot(j + 1, c), dot(j + 1, c + 1)], [k, r] = cell([0, 1, 2].map((q) => (a[q] * (1 - u) + b[q] * u) * (1 - t) + (d[q] * (1 - u) + e[q] * u) * t)); if (ring.has(k)) most = Math.max(most, r + 0.1 - ring.get(k)); }
+  }
+  return most;
+}
+
+test('기사가 서거나 걸을 때 치마의 윗단이 허리띠를 뚫고 나오지 않는다', () => { for (const [name, v] of [['서기', 0], ['걷기', 1.38]]) { const most = overBelt(v); assert.ok(most < 0.8, `${name}: 치마가 띠 겉으로 ${most.toFixed(1)}cm 나왔다`); } });
+
+test('기사가 앉으면 앞자락이 배 앞에 접히지 않고 두 허벅지 위로 나뉘어 펴지며, 일어서면 다시 늘어진다', () => {
+  for (const high of [0.42, 0.46, 0.50]) {
+    const person = new Person(NOWHERE, HERO); person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); const motion = new Motion(person, { seed: 3, ...HERO.motion }), act = new Act({ side: 1, seed: 3 }), seat = { pos: [0, high, -0.36] }, skirt = person.wear.sheets[0].cloth; motion.place([0, 0, 0], 0, flat);
+    const go = (seconds, sit) => { act.set({ sit: !!sit }); for (let i = 0; i < seconds * 60; i++) { clock += 1 / 60; motion.update(1 / 60, { pos: [0, 0, 0], vel: [0, 0], yaw: 0, ground: flat, sit, act: (...a) => act.apply(...a) }); person.update(1 / 60, air); } };
+    const hem = (i) => { const { x, cols, rows } = skirt, o = ((i + cols) % cols) * 3, e = o + (rows - 1) * cols * 3; return { ahead: (x[e + 2] - x[o + 2]) * 100, up: (x[e + 1] - x[o + 1]) * 100 }; };
+    go(1); go(4, seat); for (const i of [-3, 3]) { const { ahead } = hem(i); assert.ok(ahead > 12, `높이 ${high}m: 앉은 앞자락이 ${ahead.toFixed(1)}cm밖에 펴지지 않는다`); }
+    go(3); assert.equal(torn(skirt), 0); for (const i of [-3, 0, 3]) { const { up } = hem(i); assert.ok(up < -24, `높이 ${high}m: 일어선 앞자락이 ${(-up).toFixed(1)}cm만 늘어진다`); }
+  }
+});
 
 test('달리며 뒤로 치는 팔꿈치가 망토 모서리를 옆으로 튕기지 않는다', () => {
   const all = [0, 37.3, 74.6].flatMap((start) => flick(10, start)).sort((a, b) => a - b), fast = all[Math.floor(all.length * 0.9)]; assert.ok(fast < 1.35, `모서리가 옆으로 움직이는 빠르기의 상위 10%가 ${fast.toFixed(2)}m/s다`);
@@ -92,13 +122,13 @@ function stroll(look, seconds, seed) {
     // player.js가 몸을 돌리고 빠르기를 바꾸는 규칙이다
     const off = pace ? want - yaw : 0, most = lerp(v < 0.3 ? 5.2 : 3.8, 3.4, ramp(1.5, 4, v)), goal = pace * lerp(1, 0.12, ramp(0.7, 2.3, Math.abs(off))); spin = lerp(spin, clamp(off * 6.5, -most, most), 1 - Math.exp(-dt / 0.055)); yaw += spin * dt; v += clamp(goal - v, -lerp(3.6, 7, ramp(1.5, 3.5, v)) * dt, lerp(3, 3.4, ramp(1.4, 3, goal)) * dt);
     pos[0] += Math.sin(yaw) * v * dt; pos[2] += Math.cos(yaw) * v * dt; clock = i * dt; motion.update(dt, { pos: [...pos], vel: [Math.sin(yaw) * v, Math.cos(yaw) * v], yaw, ground: flat }); person.update(dt, air); still = v < 0.05 ? still + dt : 0; if (i % 3) continue; seen.frames++;
-    const M = person.pose.matrices, into = (bone) => { const g = M.subarray(BONE[bone] * 12, BONE[bone] * 12 + 12), k = g[0] ** 2 + g[4] ** 2 + g[8] ** 2; return (w) => { const d = [w[0] - g[3], w[1] - g[7], w[2] - g[11]]; return [0, 1, 2].map((q) => 100 * (g[q] * d[0] + g[4 + q] * d[1] + g[8 + q] * d[2]) / k); }; }, all = (f) => Array.from({ length: cols * rows }, (_, k) => f(X.subarray(k * 3))), hips = all(into('hips')), hem = Array.from({ length: cols }, (_, c) => X[((rows - 1) * cols + c) * 3 + 1]);
+    const M = person.pose.matrices, into = (bone) => (w) => unposed(M, bone, w), all = (f) => Array.from({ length: cols * rows }, (_, k) => f(X.subarray(k * 3))), hips = all(into('hips')), hem = Array.from({ length: cols }, (_, c) => X[((rows - 1) * cols + c) * 3 + 1]);
     if (v < 2) { seen.slow++; if (hem.filter((y, c) => y > X[(4 * cols + c) * 3 + 1] - 0.05).length >= 3) seen.flipped++; } // 뛸 때는 들린 무릎이 단을 높이 올린다
     if (still > 1) { seen.rested++; if (hips.some((p, k) => p[1] > hips[k % cols][1] + 1) || Math.max(...hem) - Math.min(...hem) > 0.12) seen.messy++; } // 허리띠 위로 올라탔거나 단이 들쭉날쭉하다
     for (const bone of Object.keys(set)) {
       const [, side, sign] = GEAR[bone];
       const inside = into(bone), P = all(inside); let deep = Infinity; for (let j = 0; j < rows - 1; j++) for (let c = 0; c < cols; c++) { const [a, b, d, e] = [[c, j], [(c + 1) % cols, j], [c, j + 1], [(c + 1) % cols, j + 1]].map(([u, w]) => P[u + w * cols]); if (a[0] * sign < 8) continue; for (let k = 0; k < 9; k++) { const s = (k % 3) / 3, t = Math.floor(k / 3) / 3; deep = Math.min(deep, toHung(bone, a.map((_, r) => (a[r] * (1 - s) + b[r] * s) * (1 - t) + (d[r] * (1 - s) + e[r] * s) * t), set)); } } if (deep < -0.3) seen.through[bone]++; seen.away[bone] += Math.max(deep, 0);
-      const at = (n) => { const o = BONE[n] * 12, r = REST[BONE[n]]; return inside([0, 4, 8].map((k) => M[o + k] * r[0] + M[o + k + 1] * r[1] + M[o + k + 2] * r[2] + M[o + k + 3])); }, E = at(`fore${side}`), W = at(`hand${side}`); let arm = Infinity; for (let u = 0; u <= 1.5; u += 0.125) arm = Math.min(arm, toHung(bone, E.map((q, k) => q + (W[k] - q) * u), set) - 5 + 1.4 * Math.min(u, 1)); if (arm < -1.5) seen.arm[bone]++; // 소매가 눌리는 만큼은 겹쳐도 된다
+      const at = (n) => { const o = BONE[n] * 12, r = REST[BONE[n]]; return inside([0, 4, 8].map((k) => M[o + k] * r[0] + M[o + k + 1] * r[1] + M[o + k + 2] * r[2] + M[o + k + 3])); }, E = at(`fore${side}`), W = at(`hand${side}`); let arm = Infinity; for (let u = 0; u <= 1.5; u += 0.125) arm = Math.min(arm, toHung(bone, E.map((q, k) => q + (W[k] - q) * u), set) - (5 - 1.4 * Math.min(u, 1)) * person.pose.girth(BONE[`fore${side}`])); if (arm < -1.5) seen.arm[bone]++; // 소매가 눌리는 만큼은 겹쳐도 된다
     }
   }
   return seen;
@@ -138,14 +168,14 @@ test('기사가 걷다 멈춰 팔을 늘어뜨려도 손이 치맛단을 걸어 
 
 /** 바지와 장화를 입은 왼다리의 겉면까지 거리(cm). s는 쉬는 자세의 자리다. */
 const LEG = ['thighL', 'shinL', 'footL'].map((n) => REST[BONE[n]].map((v) => v * 100)), { leg } = bodyOf(HERO.shape), TOP = HERO.shape.bootTop;
-const clothedLeg = (s) => (s[0] < 0 ? Infinity : leg(s)) - (s[1] < TOP - 8 ? 1.7 : s[1] < TOP ? 2.3 : 0.75 + 1.25 * (1 - ramp(TOP + 3, TOP + 15, s[1])) + 0.5); // 장화, 접은 장화 목, 불룩한 바짓단과 주름
+const SNUG = HERO.shape.snug ?? 0, clothedLeg = (s) => (s[0] < 0 ? Infinity : leg(s)) - (s[1] < TOP - 8 ? 1.7 - 0.85 * SNUG : s[1] < TOP ? 2.3 - 1.4 * SNUG : 0.75 - 0.45 * SNUG + (1.25 - 1.05 * SNUG) * (1 - ramp(TOP + 3, TOP + 15, s[1])) + 0.5 - 0.3 * SNUG); // 장화, 접은 장화 목, 불룩한 바짓단과 주름. 몸에 붙는 옷(snug)은 그만큼 얇다(human_body.wgsl의 trouserSDF와 bootSDF)
 
 for (const [name, v, turn] of [['걸을 때', 1.35, 0], ['달릴 때', 4.3, 0], ['완만히 돌며 달릴 때', 4.3, 0.4], ['급히 돌며 달릴 때', 4.3, 1.5]]) test(`${name} 바지와 장화가 치마를 뚫지 않고, 두 다리 사이에 낀 치맛단이 늘어나지 않는다`, () => {
   const person = new Person(NOWHERE, HERO), motion = new Motion(person, HERO.motion), pos = [0, 0, 0], dt = 1 / 60; person.wear = new Wear(person, HERO.cloth, HERO.wear.slots); motion.place(pos, 0, flat); const skirt = person.wear.sheets[0].cloth, { x: X, cols, rows } = skirt; let yaw = 0, pace = 0, seen = 0, through = 0, deep = 0, pulled = 0;
   for (let i = 0; i < 300; i++) {
     pace += (v - pace) * dt * 5; yaw += turn * dt; pos[0] += Math.sin(yaw) * pace * dt; pos[2] += Math.cos(yaw) * pace * dt; clock = i * dt; motion.update(dt, { pos: [...pos], vel: [Math.sin(yaw) * pace, Math.cos(yaw) * pace], yaw, ground: flat }); person.update(dt, air); if (i < 60) continue; const M = person.pose.matrices; if (torn(skirt)) pulled++;
     for (let k = cols; k < cols * rows; k++) for (const sign of [1, -1]) for (const bone of ['thigh', 'shin']) {
-      const o = BONE[bone + (sign > 0 ? 'L' : 'R')] * 12, d = [0, 1, 2].map((q) => X[k * 3 + q] - M[o + 3 + q * 4]), s = [0, 1, 2].map((q) => 100 * (M[o + q] * d[0] + M[o + 4 + q] * d[1] + M[o + 8 + q] * d[2]) / person.scale ** 2); s[0] *= sign; if ((s[1] >= LEG[1][1]) !== (bone === 'thigh') || s[1] > LEG[0][1] - 8 || s[1] < 14) continue; seen++; const into = -clothedLeg(s); if (into > 0.2) through++; deep = Math.max(deep, into);
+      const s = unposed(M, bone + (sign > 0 ? 'L' : 'R'), X.subarray(k * 3, k * 3 + 3)); s[0] *= sign; if ((s[1] >= LEG[1][1]) !== (bone === 'thigh') || s[1] > LEG[0][1] - 8 || s[1] < 14) continue; seen++; const into = -clothedLeg(s); if (into > 0.2) through++; deep = Math.max(deep, into);
     }
   }
   assert.ok(seen > 1e5, `본 점이 모자란다(${seen})`); assert.ok(through / 240 < 0.1, `한 장에 천의 점 ${(through / 240).toFixed(2)}개가 다리 속에 있고 가장 깊은 것은 ${deep.toFixed(1)}cm다`); // 두 무릎이 스칠 때 사이에 낀 천은 한 장쯤 깊이 들어가므로 깊이로는 가르지 않는다
@@ -158,7 +188,7 @@ test('기사의 칼집과 물병은 달리면 흔들리고 멈추면 잦아들�
     pace += clamp((i < 300 ? 4.3 : 0) - pace, -7 * dt, 4 * dt); pos[2] += pace * dt; clock = i * dt; motion.update(dt, { pos: [...pos], vel: [0, pace], yaw: 0, ground: flat }); person.update(dt, air); if (i < 120 || i >= 300) continue;
     for (const [name, r] of Object.entries(swept)) { r[0] = Math.min(r[0], hung[name].lean); r[1] = Math.max(r[1], hung[name].lean); }
     const M = person.pose.matrices, at = (bone, q) => { const o = BONE[bone] * 12; return [0, 4, 8].map((k) => M[o + k] * q[0] + M[o + k + 1] * q[1] + M[o + k + 2] * q[2] + M[o + k + 3]); };
-    for (let t = 24; t <= 98; t += 3) for (const e of [-2.4, 0, 2.4]) { const w = at('sheath', SWORD.hilt.map((h, k) => (h + SWORD.way[k] * t + SWORD.edge[k] * e) / 100)); for (const [k, bone] of ['thighL', 'shinL', 'footL'].entries()) { const o = BONE[bone] * 12, d = [0, 1, 2].map((q) => w[q] - M[o + 3 + q * 4]), s = [0, 1, 2].map((q) => 100 * (M[o + q] * d[0] + M[o + 4 + q] * d[1] + M[o + 8 + q] * d[2]) / person.scale ** 2); if (s[1] < LEG[0][1] - 8 && (k === 0 || s[1] < LEG[k][1]) && (k === 2 || s[1] >= LEG[k + 1][1])) near = Math.min(near, clothedLeg(s) - 1.1); } }
+    for (let t = 24; t <= 98; t += 3) for (const e of [-2.4, 0, 2.4]) { const w = at('sheath', SWORD.hilt.map((h, k) => (h + SWORD.way[k] * t + SWORD.edge[k] * e) / 100)); for (const [k, bone] of ['thighL', 'shinL', 'footL'].entries()) { const s = unposed(M, bone, w); if (s[1] < LEG[0][1] - 8 && (k === 0 || s[1] < LEG[k][1]) && (k === 2 || s[1] >= LEG[k + 1][1])) near = Math.min(near, clothedLeg(s) - 1.1); } }
   }
   const deg = (r) => r.map((v) => +(v * 180 / Math.PI).toFixed(1)); assert.ok(swept.sheath[1] - swept.sheath[0] > 0.05 && swept.flask[1] - swept.flask[0] > 0.15, `칼집은 ${deg(swept.sheath)}도, 물병은 ${deg(swept.flask)}도 사이에서만 움직인다`);
   for (const [name, r] of Object.entries(hung)) assert.ok(Math.abs(r.lean) < 0.03, `멈춘 지 1초가 넘었는데 ${name}이 ${deg([r.lean])}도 기울어 있다`); assert.ok(near > 0, `칼집이 왼다리를 ${(-near).toFixed(1)}cm 뚫는다`);
@@ -169,7 +199,7 @@ for (const [name, v, turn] of [['걸을 때', 1.45, 0], ['돌며 걸을 때', 1.
   const hand = FINGERS.flatMap((f, i) => [0, 1, 2].flatMap((j) => [0.5, 1].map((t) => [`f${i}${j}L`, REST[BONE.handL].map((w, k) => w + [0, 1, 2].reduce((s, a) => s + HAND_AXES[a][k] * (f.pts[j][a] + t * (f.pts[j + 1][a] - f.pts[j][a])), 0) / 100), f.r])));
   for (let i = 0; i < 480; i++) {
     pace += (v - pace) * dt * 5; yaw += turn * dt; const vel = [Math.sin(yaw) * pace, Math.cos(yaw) * pace]; pos[0] += vel[0] * dt; pos[2] += vel[1] * dt; clock = i * dt; motion.update(dt, { pos: [...pos], vel, yaw, ground: flat }); person.update(dt, air); if (i < 120) continue;
-    const M = person.pose.matrices, o = BONE.sheath * 12; for (const [bone, q, r] of hand) { const h = BONE[bone] * 12, d = [0, 4, 8].map((k) => M[h + k] * q[0] + M[h + k + 1] * q[1] + M[h + k + 2] * q[2] + M[h + k + 3] - M[o + k + 3]); near = Math.min(near, toHung('sheath', [0, 1, 2].map((k) => (100 * (M[o + k] * d[0] + M[o + 4 + k] * d[1] + M[o + 8 + k] * d[2])) / person.scale ** 2), set) - r); }
+    const M = person.pose.matrices; for (const [bone, q, r] of hand) { const h = BONE[bone] * 12, w = [0, 4, 8].map((k) => M[h + k] * q[0] + M[h + k + 1] * q[1] + M[h + k + 2] * q[2] + M[h + k + 3]); near = Math.min(near, toHung('sheath', unposed(M, 'sheath', w), set) - r); }
     const chest = person.pose.worldP[BONE.chest], at = quatRotate(quatConj(person.pose.worldQ[BONE.chest]), person.pose.worldP[BONE.handL].map((w, k) => w - chest[k])); was.push(at); if (was.length > 2) { const [a, b, c] = was.slice(-3); jolt = Math.max(jolt, Math.hypot(...a.map((w, k) => w - 2 * b[k] + c[k])) * 100); }
   }
   assert.ok(near > 0, `왼손이 칼집을 ${(-near).toFixed(1)}cm 뚫는다`); assert.ok(jolt < 2.5, `왼손의 빠르기가 한 장에 ${jolt.toFixed(1)}cm 바뀐다`);

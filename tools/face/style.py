@@ -10,12 +10,12 @@ EYE = np.array([3.15, 0.0, 7.0])  # 눈알의 가운데(왼쪽). build.py와 같
 STYLE = {
     "longer": ("긴 가닥을 늘이는 비", 0.0), "volume": ("뿌리를 세워 정수리를 띄우는 높이(cm)", 0.0),
     "wave": ("물결의 크기(cm)", 0.0), "period": ("물결 하나의 길이(cm)", 12.0), "start": ("뿌리보다 이만큼 내려온 곳부터 물결친다(cm)", 7.0),
-    "braids": ("1이면 옆머리를 넘겨 땋는다(plait.py)", 0.0),
+    "bun": ("1이면 머리를 빗어 올려 뒤통수 위쪽에서 튼다(bun.py)", 0.0),
     "pluck": ("눈썹의 두께에서 솎아 내는 비", 0.0),
     "fuller": ("눈썹의 올 사이에 더 심는 올의 비", 0.0),
     "line": ("눈썹의 [가운데에서 잰 거리, 아랫선, 윗선] 목록. 앞에서 본 그림에서 두 눈의 가운데로부터 잰다(cm)", None),
     "grain": ("눈썹 털의 [가운데에서 잰 거리, 바깥쪽 수평에서 위로 선 각(도), 길이(cm)] 목록", None),
-    "lower": ("아래 속눈썹을 굵게 하는 배율", 1.0),
+    "lower": ("아래 속눈썹을 굵게 하는 배율", 1.0), "upper": ("위 속눈썹을 굵게 하는 배율", 1.0),
     "lash": ("위 속눈썹의 [가운데에서 잰 거리, 바깥쪽 수평에서 위로 선 각(도), 앞에서 본 길이, 앞으로 뻗은 길이(cm)] 목록", None),
     "under": ("아래 속눈썹의 같은 목록", None), "lashes": ("한쪽 눈의 위 속눈썹 수. 0이면 모두 쓴다", 0),
     "hem": ("위 속눈썹의 뿌리를 눈꺼풀 끝으로 내리는 [가운데에서 잰 거리, 내리는 거리(cm)] 목록", None),
@@ -113,7 +113,7 @@ def trace(strands, wide, points, line, nod, seed=21):
 def fan(strands, wide, upper, under, count=0, hem=None, seed=17):
     """속눈썹을 눈꺼풀에서 부채처럼 편다. 처음에는 앞으로 나가다가 끝으로 갈수록 휘어 서고, 이웃한 두세 올은 끝이 모인다.
     hem은 위 속눈썹의 뿌리를 눈꺼풀 끝으로 내리는 거리다. 스캔한 뿌리는 눈꺼풀의 두께만큼 위에 있어, 눈과 속눈썹 사이에 살이 띠처럼 드러난다."""
-    rng, root, picked, made = np.random.default_rng(seed), strands[:, 0], [], []
+    rng, root, thick, made = np.random.default_rng(seed), strands[:, 0], [], []
     t, side, top = np.linspace(0, 1, strands.shape[1]), np.sign(root[:, 0]), root[:, 1] > (root[:, 1].min() + root[:, 1].max()) / 2
     for s in (1, -1):
         for high, table in ((True, np.array(upper, float)), (False, np.array(under, float))):
@@ -136,16 +136,19 @@ def fan(strands, wide, upper, under, count=0, hem=None, seed=17):
             long, ahead = long * np.clip(1 + 0.2 * some[1], 0.55, 1.45) * rng.uniform(0.75, 1.1, len(ids)), ahead * (1 + 0.1 * some[2])
             out = unit(np.c_[(r[:, 0] - 3.15) * 0.35, np.zeros(len(ids)), np.ones(len(ids))])
             curve = r[:, None] + (np.c_[np.cos(lean), np.sin(lean), 0 * lean] * long[:, None])[:, None] * t[:, None] ** 1.6 + (out * ahead[:, None])[:, None] * np.sin(t * np.pi / 2)[:, None]
-            curve += ((heart - r) * 0.5)[:, None] * t[:, None]
-            picked.append(ids)
+            gather = (heart - r) * 0.5
+            if not high:
+                gather[:, 1] = np.minimum(gather[:, 1], 0)  # 눈구석의 짧은 올은 옆 올 쪽으로 끌리면 위로 선다
+            curve += gather[:, None] * t[:, None]
+            thick.append(wide[ids] * (1 if high else 0.6))  # 아래 속눈썹은 위보다 가늘다
             made.append(curve * [s, 1, 1])
-    return np.concatenate(made), wide[np.concatenate(picked)]
+    return np.concatenate(made), np.concatenate(thick)
 
 
-def lower(strands, wide, much):
-    """아래 속눈썹을 굵게 한다. 화소보다 가늘면 살빛에 섞여 사라진다."""
+def lower(strands, wide, much, upper=1.0):
+    """아래 속눈썹을 much배, 위 속눈썹을 upper배 굵게 한다. 화소보다 가늘면 살빛에 섞여 사라진다."""
     y = strands[:, 0, 1]
-    return np.where(y < (y.min() + y.max()) / 2, much, 1) * wide
+    return np.where(y < (y.min() + y.max()) / 2, much, upper) * wide
 
 
 def restyle(strands, look, seed=5):

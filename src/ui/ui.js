@@ -4,7 +4,7 @@ const store = { get(k, d) { try { const v = localStorage.getItem(`living-realm.$
 
 export const QUALITY = { auto: '자동', high: '높음', medium: '중간', low: '가벼움' };
 const fullWord = () => (document.fullscreenElement ? '창으로 보기' : '전체 화면');
-const KEYS = [['W A S D', '걷기'], ['Shift', '뛰기'], ['마우스', '둘러보기'], ['휠', '가까이 · 멀리'], ['F', '맡기기 · 넘겨받기'], ['Esc', '멈춤']];
+const KEYS = [['W A S D', '걷기'], ['Shift', '뛰기'], ['마우스', '둘러보기'], ['휠', '가까이 · 멀리'], ['F', '맡기기 · 넘겨받기'], ['E', '갈아입기'], ['Esc', '멈춤']];
 
 export class Ui {
   constructor(root) {

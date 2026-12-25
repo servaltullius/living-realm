@@ -25,5 +25,5 @@ fn fromSrgb(c: vec3f) -> vec3f { return c * (c * (c * 0.305306011 + 0.682171111)
   let fw = length(fwidth(rp)); let det = saturate(1.3 - fw * 1000.0) * (1.0 - nook); var n = bumpUV(n0, i.wp, uv, (d.xy * 2.0 - 1.0) * (1.0 - nook), 1.4); var pore = 0.5;
   if (det > 0.0) { let e = 0.00022; pore = poreH(rp); let g = vec3f(poreH(rp + vec3f(e, 0.0, 0.0)), poreH(rp + vec3f(0.0, e, 0.0)), poreH(rp + vec3f(0.0, 0.0, e))) - pore; n = normalize(n + toWorld(-(g - rn * dot(g, rn)) * 0.45 * det, rn, n0)); alb *= 1.0 - (1.0 - pore) * det * vec3f(0.05, 0.08, 0.09); }
   let screen = readAO(px); let rough = clamp(mix(d.z, 0.30, nook) * sk.rough.x + 0.06 * (1.0 - det), 0.2, 0.95);
-  var o = flesh(Flesh(i.wp, n0, n, v, alb, rough, 0.068 * d.w, min(i.ao, screen.x), screen.y, i.b.x * 24.0, mix(0.85, 1.0, pore), 1.0, px)); o.sss.a = mix(0.1, 1.0, smoothstep(0.02, 0.10, luma(alb))) * (1.0 - 0.85 * i.b.z); return o; // 접힌 골과 겉에 칠한 검은 선에는 살 밑의 빛이 덜 배어 나온다. 그대로 받으면 속눈썹 뿌리가 붉은 금이 된다
+  var o = flesh(Flesh(i.wp, n0, n, v, alb, rough, 0.068 * d.w, min(i.ao, screen.x), screen.y, i.b.x * 24.0, mix(0.85, 1.0, pore), 1.0, 0.45, px)); o.sss.a = mix(0.1, 1.0, smoothstep(0.02, 0.10, luma(alb))) * (1.0 - 0.85 * i.b.z); return o; // 접힌 골과 겉에 칠한 검은 선에는 살 밑의 빛이 덜 배어 나온다. 그대로 받으면 속눈썹 뿌리가 붉은 금이 된다
 }

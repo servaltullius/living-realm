@@ -13,6 +13,8 @@ export class Player {
     Object.assign(this, { person, motion, space, guide }); this.sights = sights.map(([x, y, z]) => [x, space.heightAt(x, z) + y, z]); this.sight = null; this.sightFor = 2; this.pos = [at[0], space.heightAt(...at), at[1]]; this.yaw = yaw; this.speed = 0; this.spin = 0; this.idle = LET_GO; this.auto = true; this.goal = null; this.seat = null; this.lookAt = null; this.stuck = 0; this.vel = [0, 0]; this.rng = new Random(17); this.act = new Act({ seed: 17 });
     motion.place(this.pos, yaw, space.heightAt);
   }
+  /** 같은 몸에 다른 장비를 입은 사람으로 바꾼다. 하던 동작은 그대로 이어진다. */
+  wear(person) { person.position = this.person.position; this.person = this.motion.person = person; }
   /** 지금 바로 맡긴다. */
   letGo() { this.idle = LET_GO; this.auto = true; this.drop(); }
   /** 가던 곳을 그만둔다. 맡아 둔 의자도 돌려준다. */

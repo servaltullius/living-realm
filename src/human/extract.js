@@ -1,24 +1,26 @@
 // 거리 함수(human_*.wgsl)에서 삼각형 그물을 뽑는다. 표본 재기는 그래픽 카드가, 잇기는 CPU가 한다.
+import { FORM } from './body.js';
 import { GRID, measured, sampled } from './field.js';
 import { jointTable, skinWeights, HEAD_AT } from './skeleton.js';
 
-export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7, gloves: 8 };
+export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7, gloves: 8, bare: 9, vest: 10, shorts: 11 };
 const N = 25, C = N - 1;       // 덩어리 하나의 표본 수와 칸 수
 const BATCH = 400;
 const REFINE_STEPS = 34;       // human_mesh.wgsl의 refine이 한 점에서 재는 횟수
 // 부위마다 찾아볼 상자(cm)
 const BOUNDS = {
   0: [[-14, 134, -16], [14, 182, 14]], 1: [[-50, 64, -14], [50, 102, 20]], 2: [[-46, 78, -20], [46, 156, 18]], 3: [[-22, 28, -20], [22, 104, 20]],
-  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]], 8: [[-50, 64, -14], [50, 102, 20]],
+  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]], 8: [[-50, 64, -14], [50, 102, 20]], 9: [[-46, -1, -20], [46, 152, 24]], 10: [[-20, 96, -18], [20, 154, 20]], 11: [[-24, 64, -20], [24, 102, 20]],
 };
 
 /** 한 사람의 생김새. human_head.wgsl의 prm과 짝이다. */
 export function packShape(s) {
-  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, plainBoots: 0, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, skirt: 0, ...s };
+  const d = { faceWidth: 1, faceLength: 1, nose: 1, jaw: 1, brow: 0.5, cheek: 0, lips: 1, eyeOpen: 1, age: 0.15, ears: 1, noseBridge: 0.5, chin: 0.4, feminine: 0, weight: 0, muscle: 0.5, smile: 0, bootTop: 37, cuff: 11, plainBoots: 0, snug: 0, vest: 1, bracers: 1, knife: 1, hood: 1, hat: 0, skirt: 0, form: {}, ...s };
   return new Float32Array([
     d.faceWidth, d.faceLength, d.nose, d.jaw, d.brow, d.cheek, d.lips, d.eyeOpen, d.age, d.ears, d.noseBridge, d.chin,
-    d.feminine, d.weight, d.muscle, d.smile, d.bootTop, d.cuff, d.plainBoots, 0,
+    d.feminine, d.weight, d.muscle, d.smile, d.bootTop, d.cuff, d.plainBoots, d.snug,
     d.vest, d.bracers, d.knife, d.hood, d.hat, d.skirt, 0, 0,
+    ...FORM.map((k) => d.form[k] ?? 0), 0, 0,
   ]);
 }
 

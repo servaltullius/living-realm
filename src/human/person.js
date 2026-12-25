@@ -39,30 +39,30 @@ export const wearColors = (o) => ({ mud: o.mud, slots: [
 ] });
 
 export class Person {
-  /** look: { shape, skin, hair, face, wear, grain, likeness }. likeness는 구워 둔 얼굴의 폴더로, 있으면 얼굴과 머리칼을 코드로 빚지 않고 거기서 읽는다. grain은 얼굴(face)과 손(hands)과 옷(cloth)의 그물을 주인공보다 몇 배 성기게 짜는가다. */
-  static async create(world, extractor, look, { only, face } = {}) {
-    const p = new Person(world, look);
-    if (look.likeness && (!only || only.includes('head'))) p.likeness = await Likeness.load(new URL(`../../${look.likeness}/`, import.meta.url), face); // face는 미리 받기 시작한 자료다
+  /** look: { shape, skin, hair, face, wear, grain, likeness }. likeness는 구워 둔 얼굴의 폴더로, 있으면 얼굴과 머리칼을 코드로 빚지 않고 거기서 읽는다. grain은 얼굴(face)과 손(hands)과 옷(cloth)의 그물을 주인공보다 몇 배 성기게 짜는가다. like는 같은 몸에 다른 장비를 입은 사람으로, 있으면 자세와 얼굴 그림을 함께 써서 갈아입어도 동작이 이어진다. */
+  static async create(world, extractor, look, { only, face, like } = {}) {
+    const p = new Person(world, look); if (like) { p.pose = like.pose; p.likeness = like.likeness?.again(); }
+    else if (look.likeness && (!only || only.includes('head'))) p.likeness = await Likeness.load(new URL(`../../${look.likeness}/`, import.meta.url), face); // face는 미리 받기 시작한 자료다
     await p.build(extractor, only);
     return p;
   }
   constructor(world, look) {
-    this.world = world; this.look = look; this.pose = new Pose(); this.scale = look.scale ?? 1;
-    this.pose.narrow = 0.10 * (look.shape.feminine ?? 0); this.pose.lower = look.likeness ? 0 : 0.14 + 0.03 * (look.shape.feminine ?? 0); this.pose.headSize = look.headSize ?? 1; this.position = [0, 0, 0]; this.drawables = []; this.tufts = []; this.share = 1; this.boneData = new Float32Array(BONE_COUNT * 24); this.first = true;
+    this.world = world; this.look = look; this.pose = new Pose().fit(look); this.scale = look.scale ?? 1;
+    this.position = [0, 0, 0]; this.drawables = []; this.tufts = []; this.share = 1; this.boneData = new Float32Array(BONE_COUNT * 24); this.first = true;
   }
   async build(ex, only) {
     const { gpu, renderer } = this.world; const { look } = this; const grain = { face: 1, hands: 1, cloth: 1, ...look.grain }; const shape = { ...look.shape, skirt: look.cloth?.skirt ? 1 : 0, plainBoots: look.armor ? 1 : 0 };
     this.bones = gpu.storage(this.boneData.byteLength, 'bones'); this.long = LONG.includes(look.hair.style); this.flow = look.hair.flow ?? 1;
-    const cells = { head: 0.115, hands: 0.13, tunic: 0.46, trousers: 0.55, gear: 0.34, boots: 0.40, cowl: 0.46 }; if (look.armor) { delete cells.tunic; delete cells.gear; delete cells.cowl; cells.gloves = 0.15; } if (look.cloth && !look.cloth.cloak && !(shape.hood ?? 1)) delete cells.cowl; if (shape.hat) cells.hat = 0.34; for (const k of look.skip ?? []) delete cells[k]; if (this.likeness) delete cells.head;
+    const cells = { head: 0.115, hands: 0.13, tunic: 0.46, trousers: 0.55, gear: 0.34, boots: 0.40, cowl: 0.46 }; if (look.armor) { delete cells.tunic; delete cells.gear; delete cells.cowl; cells.gloves = 0.15; } if (look.cloth && !look.cloth.cloak && !(shape.hood ?? 1)) delete cells.cowl; if (shape.hat) cells.hat = 0.34; if (look.bare) { cells.bare = 0.36; cells.vest = 0.36; cells.shorts = 0.36; } for (const k of look.skip ?? []) delete cells[k]; if (this.likeness) delete cells.head;
     const part = {};
     await Promise.all(Object.entries(cells).filter(([k]) => !only || only.includes(k)).map(async ([k, cell]) => { part[k] = await ex.extract(PART[k], shape, cell * (k === 'head' ? grain.face : k === 'hands' ? grain.hands : grain.cloth)); }));
-    const { head, hands, ...wear } = part;
+    const { head, hands, bare, ...wear } = part;
     this.skinUniform = gpu.uniform(new Float32Array([...look.skin.tone, look.skin.rough ?? 0.52, look.skin.red ?? 0.7, look.shape.age ?? 0.15, look.skin.grime ?? 0.35, look.skin.lip ?? 0, ...look.hair.root, look.face.stubble ?? 0.8, ...look.skin.eye, look.skin.pupil ?? 0.21, look.face.browLift ?? 0, look.face.brow === 0 ? 0 : look.face.browThick ?? 1, look.shape.faceWidth, look.face.browTilt ?? 0]), 'skin');
     const wearU = gpu.uniform(fitWear(look.wear), 'wear');
     const skinGroup = renderer.group('skin', { 0: this.bones, 1: this.skinUniform }), eyeGroup = renderer.group('eye', { 0: this.bones, 1: this.skinUniform }), wearGroup = renderer.group('garment', { 0: this.bones, 1: wearU });
     const put = (family, mesh, group, o = {}) => { const d = new Drawable({ family, vertex: [mesh.vertex], index: mesh.index, indexCount: mesh.indexCount, group, radius: 1.3, label: o.label, ...o }); this.drawables.push(d); return d; };
     this.triangles = {};
-    const skinMesh = ex.skinned([head, hands].filter(Boolean)); put('skin', skinMesh, skinGroup, { label: 'skin' });
+    const skinMesh = ex.skinned([head, hands, bare].filter(Boolean)); put('skin', skinMesh, skinGroup, { label: 'skin' });
     if (!this.likeness) put('eye', eyeMesh(gpu), eyeGroup, { castShadow: false, label: 'eye' });
     const wearMesh = ex.skinned(Object.values(wear)); if (wearMesh.indexCount) put('garment', wearMesh, wearGroup, { label: 'wear' });
     this.triangles = { skin: skinMesh.indexCount / 3, wear: wearMesh.indexCount / 3 };
@@ -70,7 +70,7 @@ export class Person {
     if (look.cloth && !only) { this.wear = new Wear(this, look.cloth, look.wear.slots); this.drawables.push(...this.wear.drawables); if (look.cloth.cloak && this.long) this.nape = { cloak: this.wear.sheets.at(-1).cloth, table: blank(), buffer: gpu.storage(blank(), 'nape') }; }
     const addHair = (h, o) => {
       if (!h.strands) return; const family = o.blend ? 'brow' : 'hair';
-      const u = gpu.uniform(new Float32Array([...o.root, o.rough ?? 0.13, ...o.tip, BONE.chest, h.points, o.minPx ?? 0.85, o.grey ?? 0, o.wide ?? 1, 0, 0, 0, o.follow ? 1 : 0, 0, 0, 0, 0, o.woven ? 1 : 0, o.dots ? 1 : 0, o.grown ?? 0, o.tied ?? 0]), 'hair');
+      const u = gpu.uniform(new Float32Array([...o.root, o.rough ?? 0.13, ...o.tip, BONE.chest, h.points, o.minPx ?? 0.85, o.grey ?? 0, o.wide ?? 1, 0, 0, 0, o.follow ? 1 : 0, 0, 0, 0, 0, 0, o.dots ? 1 : 0, o.grown ?? 0, o.tied ?? 0]), 'hair');
       const group = renderer.group(family, { 0: this.bones, 1: u, 2: gpu.storage(h.pts, 'hairPts'), 3: gpu.storage(h.info, 'hairInfo'), 4: (o.loose && this.nape?.buffer) || (this.world.bareNape ??= gpu.storage(blank(), 'nape')), 5: o.follow ?? (this.world.stillFlesh ??= gpu.storage(64, 'follow')) });
       const each = (h.points - 1) * 6, drawable = new Drawable({ family, vertex: [], index: null, indexCount: h.strands * each, group, radius: 1.3, maxCascade: 1, castShadow: o.shadow ?? true, label: family }); this.drawables.push(drawable); if (o.loose) (this.hairs ??= []).push(u); this.tufts.push({ drawable, uniform: u, strands: h.strands, each, wide: o.wide ?? 1 });
     };
@@ -82,13 +82,13 @@ export class Person {
   }
   /** 구워 둔 얼굴과 머리칼을 몸에 얹는다. */
   async portray(ex, shape, cells, put, addHair, only, suit) {
-    const { gpu, renderer } = this.world, { likeness: l, look, bones } = this, { hair, face } = look; const worn = [PART.tunic, ...(cells.cowl ? [PART.cowl] : []), ...(cells.gear ? [PART.gear] : [])]; const [flesh, cloth] = await Promise.all([ex.around([PART.head], shape), only ? null : ex.around(worn, shape)]), at = HEAD_AT.map((x) => x * 100), wear = cloth && suit ? suit.over(cloth, at) : cloth; l.fit(flesh, suit?.under(at)); l.upload(gpu, this.down);
+    const { gpu, renderer } = this.world, { likeness: l, look, bones } = this, { hair, face } = look; const worn = look.bare ? [PART.bare, PART.vest] : [PART.tunic, ...(cells.cowl ? [PART.cowl] : []), ...(cells.gear ? [PART.gear] : [])]; const [flesh, cloth] = await Promise.all([ex.around([PART.head], shape), only ? null : ex.around(worn, shape)]), at = HEAD_AT.map((x) => x * 100), wear = cloth && suit ? suit.over(cloth, at) : cloth; l.fit(flesh, { bare: look.bare, under: suit?.under(at) }); l.upload(gpu, this.down);
     const { meshes, moods, morphs, textures } = l, rough = (x) => gpu.uniform(new Float32Array([x, ...hair.root]), 'rough'); const flat = (part, u, color, detail) => renderer.group('face', { 0: bones, 1: u, 2: moods[part].buffer, 3: morphs[part], 4: color, 5: detail });
     put('face', meshes.head, flat('head', rough(face.rough ?? 1), textures.skin, textures.detail), { label: 'face' }); put('face', meshes.teeth, flat('teeth', rough(1), textures.teeth, textures.plain), { castShadow: false, label: 'teeth' });
     const gaze = renderer.group('gaze', { 0: bones, 1: this.skinUniform, 2: moods.head.buffer, 3: l.lids, 4: textures.eye }); for (const k of ['eyeLeft', 'eyeRight']) put('gaze', meshes[k], gaze, { castShadow: false, label: 'eye' });
     if (only && !only.includes('hair')) return; const short = { root: face.color ?? hair.root, tip: face.tip ?? hair.tip, grey: face.grey ?? 0, rough: 0.16, shadow: false, blend: true, minPx: 1.6 };
-    const woven = l.meta.grooms.braids ? l.braids({ wide: (hair.wide ?? 1) * 1.25, body: wear }) : null, long = { ...hair, wide: 1, loose: true, dots: true }, down = { ...long, grown: 0.12, tied: woven?.tied };
-    addHair(l.strands('hair', { wide: hair.wide, sprout: 0.2, body: wear }), down); addHair(l.strands('wisps', { sprout: 0.2, body: wear }), { ...down, shadow: false, blend: true, minPx: 1.6 }); if (woven) addHair(woven, { ...long, woven: true }); addHair(l.strands('brows', { wide: face.browWide, taper: 0.4 }), { ...short, follow: l.followOf('brows') }); addHair(l.strands('lashes', { wide: face.lashWide, taper: 0.15 }), { ...short, root: face.lash ?? short.root, tip: face.lash ?? short.root, grey: 0, follow: l.followOf('lashes') });
+    const down = { ...hair, wide: 1, loose: true, dots: true, grown: 0.12, tied: l.tied };
+    addHair(l.strands('hair', { wide: hair.wide, sprout: 0.2, body: wear }), down); addHair(l.strands('wisps', { sprout: 0.2, body: wear }), { ...down, shadow: false, blend: true, minPx: 1.6 }); addHair(l.strands('brows', { wide: face.browWide, taper: 0.4 }), { ...short, follow: l.followOf('brows') }); addHair(l.strands('lashes', { wide: face.lashWide, taper: 0.15 }), { ...short, root: face.lash ?? short.root, tip: face.lash ?? short.root, grey: 0, follow: l.followOf('lashes') });
   }
   /** 자세를 그래픽 카드로 보내고 천을 dt만큼 움직인다. air: { wind(x, y, z, out), floor(x, z) } */
   update(dt, air) {

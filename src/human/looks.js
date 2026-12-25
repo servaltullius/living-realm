@@ -1,19 +1,32 @@
 // 사람들의 생김새와 옷차림.
 import { wearColors } from './person.js';
 
-const WINE = [0.066, 0.007, 0.021], NAVY = [0.026, 0.045, 0.110], HIDE = [0.056, 0.033, 0.024], DARK_HIDE = [0.040, 0.024, 0.018], THREAD = [0.36, 0.235, 0.095];
-/** 주인공. 은발의 여기사. 옷 색은 갑옷의 천(armor)과 자락(cloth)이 함께 쓴다. */
-export const HERO = {
-  scale: 0.945, headSize: 1.08, likeness: 'assets/hero',
-  shape: { faceWidth: 0.975, faceLength: 0.91, nose: 0.72, jaw: 0.94, brow: 0.0, cheek: 0.58, lips: 1.06, eyeOpen: 0.89, age: 0, ears: 0.82, noseBridge: 0.30, chin: 0.26, smile: 0.32, feminine: 1, weight: -0.10, muscle: 0.15, bootTop: 42, cuff: 9, hood: 0 },
-  skin: { tone: [0.520, 0.272, 0.192], rough: 0.50, red: 0.5, grime: 0.03, eye: [1, 1, 1], pupil: 0.22 },
-  hair: { style: 'flowing', root: [0.685, 0.637, 0.577], tip: [0.81, 0.765, 0.705], grey: 0, wide: 1.7, flow: 1.7 },
-  face: { stubble: 0, color: [0.100, 0.063, 0.041], tip: [0.135, 0.087, 0.057], browWide: 1.5, lash: [0.014, 0.010, 0.008], lashWide: 2.1 },
+const WINE = [0.066, 0.007, 0.021], NAVY = [0.026, 0.045, 0.110], HIDE = [0.056, 0.033, 0.024], DARK_HIDE = [0.040, 0.024, 0.018], THREAD = [0.36, 0.235, 0.095], LINEN = [0.072, 0.070, 0.070], SHORTS = [0.034, 0.033, 0.034];
+/** 주인공의 몸. 애쉬 블론드 머리를 틀어 올린 여자다. 장비를 모두 벗으면 이대로 민소매와 짧은 바지 차림이 되고, 어떤 장비든 이 몸 위에 입힌다. bare는 팔과 다리의 맨살과 그 두 벌을 그린다는 뜻이다. */
+export const BODY = {
+  scale: 0.985, headSize: 1.02, likeness: 'assets/hero',
+  build: { torso: 0.88, reach: 0.90, chest: 0.935, waist: 1.01, hips: 0.965, neck: 0.83, throat: 0.74, gullet: 0.93, shoulder: 0.71, arm: 1.0, fore: 1.0, hand: 0.90, thigh: 1.10, shin: 0.91, foot: 0.90, stance: 0.865 }, // 가슴과 골반이 넉넉하고 허리가 잘록한 체형. 갑옷을 벗긴 몸의 윤곽을 기준 그림(.face/v3_glamour_reference)의 맨몸에 맞췄다
+  shape: { faceWidth: 0.975, faceLength: 0.91, nose: 0.72, jaw: 0.94, brow: 0.0, cheek: 0.58, lips: 1.06, eyeOpen: 0.89, age: 0, ears: 0.82, noseBridge: 0.30, chin: 0.26, smile: 0.32, feminine: 1, weight: -0.10, muscle: 0.15, knife: 0, cuff: 9, form: { ribs: 1.03, belly: 0.91, bust: 2.14, bustLow: 2.38, blade: 3.4, seat: 1.7, seatLow: 2.1, thigh: 1.2, calf: 0.75, collar: 1.7 } },
+  skin: { tone: [0.520, 0.372, 0.286], rough: 0.50, red: 0.42, grime: 0.03, eye: [1, 1, 1], pupil: 0.22 }, // 살색은 얼굴 그림의 목 아래와 같다
+  hair: { style: 'flowing', root: [0.31, 0.235, 0.165], tip: [0.60, 0.485, 0.365], grey: 0, wide: 1.7, flow: 1.7 },
+  face: { stubble: 0, color: [0.125, 0.071, 0.046], tip: [0.168, 0.100, 0.066], browWide: 1.5, lash: [0.014, 0.010, 0.008], lashWide: 2.1 },
+  bare: true, skip: ['tunic', 'trousers', 'gear', 'boots', 'cowl'],
+  wear: wearColors({ outer: LINEN, trousers: SHORTS, leather: HIDE, leatherDark: DARK_HIDE, mud: [0, 0] }),
+  motion: { sway: 0.95, width: 0.82, armOut: 15, toeOut: 5, swing: 1.05, left: 0.45, pump: 0.72, loose: 1.0, energy: 1.8, warm: 1, tuck: 1.45, rest: 1, tilt: 3.9, lift: 6.6 },
+};
+/** 기사의 장비 한 벌. 온몸을 덮으므로 맨살은 그리지 않는다. 옷 색은 갑옷의 천(armor)과 자락(cloth)이 함께 쓴다. */
+export const KNIGHT = {
+  bare: false, skip: [], shape: { bootTop: 42, snug: 1, hood: 0 },
   armor: { wine: WINE, navy: NAVY, cord: THREAD, leather: HIDE, strap: DARK_HIDE, mud: 0.2 },
   wear: wearColors({ outer: WINE, trousers: [0.022, 0.021, 0.020], leather: HIDE, leatherDark: DARK_HIDE, mud: [0.30, 0.35] }),
-  cloth: { skirt: { length: 0.348, waist: 1.02, flare: 1.36, deep: 0.35, gap: 1.5, cols: 60, rows: 14, stiff: 0.4, weight: 0.8, trim: [0.20, 0.130, 0.062], trimWidth: 0.010, cut: { side: NAVY, front: [0.112, 0.150, 0.046, 0.06], back: [0.088, 0.165, 0.022, 0.36], rise: 0.074, mail: 0.265, thread: THREAD } } },
-  motion: { sway: 0.95, width: 0.82, armOut: 20, toeOut: 5, swing: 1.05, left: 0.45, pump: 0.72, loose: 1.0, energy: 1.8, warm: 1, tuck: 3.2, rest: 1 },
+  cloth: { skirt: { length: 0.28, waist: 0.90, flare: 1.12, full: 0.10, deep: 0.35, gap: 1.2, cols: 60, rows: 14, stiff: 0.4, weight: 0.8, trim: [0.20, 0.130, 0.062], trimWidth: 0.010, cut: { side: NAVY, front: [0.097, 0.120, 0.037, 0.06], back: [0.076, 0.132, 0.018, 0.36], rise: 0.063, mail: 0.225, thread: THREAD } } },
 };
+/** 몸(body)에 장비 한 벌(set)을 입힌 모습. 장비에 적힌 것이 몸에 적힌 것을 대신하고, 몸의 치수(shape)에는 장비의 치수를 더한다. */
+export const equip = (body, set) => ({ ...body, ...set, shape: { ...body.shape, ...set.shape } });
+/** 게임을 시작할 때의 주인공. */
+export const HERO = equip(BODY, KNIGHT);
+/** 주인공이 갈아입을 수 있는 차림. 게임에서는 이 차례로 바뀐다. */
+export const OUTFITS = { knight: { title: '기사 갑옷', look: HERO }, none: { title: '장비를 벗은 차림', look: BODY } };
 
 // ── 마을 사람들 ─────────────────────────────────────────────────────────
 const LEATHER = { leather: [0.115, 0.064, 0.038], leatherDark: [0.070, 0.042, 0.028] };

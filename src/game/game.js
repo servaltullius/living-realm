@@ -17,7 +17,7 @@ import { Extractor } from '../human/extract.js';
 import { Person } from '../human/person.js';
 import { Likeness } from '../human/likeness.js';
 import { Motion } from '../human/motion.js';
-import { HERO } from '../human/looks.js';
+import { HERO, OUTFITS } from '../human/looks.js';
 import { Village } from '../sim/village.js';
 import { Wanderer } from '../sim/paths.js';
 import { Space } from './space.js';
@@ -34,7 +34,7 @@ export class Game {
   static async create(gpu, progress) {
     const g = new Game(gpu); await g.build(progress); return g;
   }
-  constructor(gpu) { this.gpu = gpu; this.time = 0; this.times = {}; }
+  constructor(gpu) { this.gpu = gpu; this.time = 0; this.times = {}; this.tell = null; } // tell(글, 초)는 화면에 한마디를 띄운다
 
   async build(progress) {
     const { gpu, times } = this; let last = performance.now(); const step = async (part, word) => { const now = performance.now(); if (this.stage) times[this.stage] = Math.round(now - last); last = now; this.stage = word; progress(part, word); await new Promise((r) => setTimeout(r)); };
@@ -45,7 +45,7 @@ export class Game {
     await step(0.35, '땅과 호수를 만드는 중'); await buildTerrain(world, scene); await buildWater(world, scene);
     await step(0.45, '집을 짓는 중'); const town = (this.town = buildBuildings(world, scene, heightAt)); space.add(town.colliders).shield(town.shields);
     await step(0.52, '나무와 풀을 심는 중'); const props = (this.props = buildProps(world, scene, heightAt)); space.add(props.colliders).shield(props.shields); space.add((await buildTrees(world, scene, heightAt)).colliders); await buildGrass(world, scene, heightAt, town.floorAt); this.particles = await Particles.create(world, scene, { chimneys: town.chimneys, heightAt });
-    await step(0.7, ARRIVE); const extractor = await extracting; const hero = await Person.create(world, extractor, HERO, { face }); hero.drawables.forEach((d) => scene.drawables.add(d));
+    await step(0.7, ARRIVE); const extractor = (this.extractor = await extracting); const hero = await Person.create(world, extractor, HERO, { face }); hero.drawables.forEach((d) => scene.drawables.add(d)); this.outfit = 'knight'; this.closet = new Map([[this.outfit, hero]]);
     const village = (this.village = new Village({ doors: town.doors, seats: props.seats, colliders: space.solids, seed: 7 })), guide = new Wanderer(5, space.solids);
     this.player = new Player({ person: hero, motion: new Motion(hero, { seed: 3, ...HERO.motion }), space, guide, sights: SIGHTS, at: START.at, yaw: START.yaw }); this.camera = new Camera(space); this.camera.cut(START.yaw);
     this.air = { wind: (x, y, z, o) => this.windAt(x, y, z, o), floor: ground };
@@ -56,9 +56,18 @@ export class Game {
   /** 그 자리의 바람(m/s). 센 바람이 물결처럼 지나간다. */
   windAt(x, y, z, o) { const { dir, strength } = this.scene.wind, t = this.time; const gust = 0.55 + 0.75 * noise2((x * dir[0] + z * dir[1]) * 0.09 - t * 0.55, (x * dir[1] - z * dir[0]) * 0.05, 11), k = strength * 1.25 * Math.max(0.05, gust); o[0] = dir[0] * k; o[1] = 0.12 * k * noise2(x * 0.4, t * 0.9 + z * 0.3, 12); o[2] = dir[1] * k; }
 
+  /** 주인공의 차림을 OUTFITS의 name으로 갈아입힌다. 처음 입는 옷은 빚는 데 잠깐 걸리므로 다 될 때까지 입던 옷으로 있는다. 한번 빚은 옷은 간직한다. */
+  async dress(name) {
+    if (this.fitting || name === this.outfit) return; this.fitting = true; const { title, look } = OUTFITS[name], { player, scene, closet } = this;
+    try {
+      if (!closet.has(name)) { this.tell?.('갈아입는 중입니다', 20); closet.set(name, await Person.create(this.world, this.extractor, look, { like: player.person })); }
+      const old = player.person, next = closet.get(name); player.wear(next); next.appear(); next.update(0, this.air); for (const d of old.drawables) scene.drawables.delete(d); for (const d of next.drawables) scene.drawables.add(d); this.outfit = name; this.tell?.(title, 2.2);
+    } catch (e) { console.error(e); this.tell?.('갈아입지 못했습니다', 4); } finally { this.fitting = false; }
+  }
+
   /** dt(초)만큼 나아간다. input은 Input.read()의 결과다. */
   update(dt, input) {
-    const { player, scene } = this; this.time += dt; scene.time = this.time; this.village.update(dt, { pos: [player.pos[0], player.pos[2]], yaw: player.yaw, speed: player.speed }); player.update(dt, input, this.camera.yaw, this.folk.bodies()); player.person.update(dt, this.air); this.props.update(this.time);
+    const { player, scene } = this; if (input.pressed.has('KeyE')) { const all = Object.keys(OUTFITS); this.dress(all[(all.indexOf(this.outfit) + 1) % all.length]); } this.time += dt; scene.time = this.time; this.village.update(dt, { pos: [player.pos[0], player.pos[2]], yaw: player.yaw, speed: player.speed }); player.update(dt, input, this.camera.yaw, this.folk.bodies()); player.person.update(dt, this.air); this.props.update(this.time);
     this.calm = lerp(this.calm ?? 1, player.auto ? 1 : 0, damp(0.7, dt)); this.view = this.camera.update(dt, { pos: player.pos, yaw: player.yaw, speed: player.speed, sit: !!player.seat }, { ...input, auto: this.calm });
     this.folk.update(dt, this.view, scene, this.air); this.particles.update(dt, this.view, this.time);
     const P = player.pos; scene.focus = { center: [P[0], P[1] + 0.95, P[2]], radius: 1.35 }; for (const d of player.person.drawables) d.visible = !this.camera.inside; player.person.shade(Math.hypot(...P.map((x, i) => x - this.view.position[i]))); this.noises.update(dt);
