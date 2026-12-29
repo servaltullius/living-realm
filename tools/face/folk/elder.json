@@ -1,0 +1,20 @@
+{
+ "faces": {
+  "VillageElder": 1
+ },
+ "even": 0.25,
+ "rest": {
+  "mouthCornerPullL": 0.08,
+  "mouthCornerPullR": 0.08,
+  "eyeCheekRaiseL": 0.04,
+  "eyeCheekRaiseR": 0.04
+ },
+ "makeup": {
+  "rim": 0.5,
+  "tone": [
+   0.53,
+   0.35,
+   0.272
+  ]
+ }
+}

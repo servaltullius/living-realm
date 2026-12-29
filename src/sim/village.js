@@ -5,6 +5,8 @@ import { Random, noise2 } from '../core/random.js';
 import { BUILDINGS, LAKE, PROPS, ROADS, SIGHTS, SQUARE, fromBuilding } from '../world/layout.js';
 import { PIER, heightAt, shoreDistance } from '../world/terrain.js';
 import { BODY, SUNSET, planPath, survey } from './paths.js';
+import { FAVORS, Memory } from './memory.js';
+import { atDoor, hail, rumor } from './words.js';
 
 /** pace는 걷는 빠르기(m/s), home은 사는 집, likes는 쉴 때 고르는 것의 무게다. */
 const CAST = [
@@ -23,6 +25,10 @@ const TOUCH = 2 * BODY; // 두 사람의 가운데가 이보다 가까워지지 
 const FAN = [0, -0.16, 0.16, -0.34, 0.34, -0.56, 0.56, -0.82, 0.82, -1.15, 1.15, -1.6, 1.6]; // 비켜 갈 때 살피는 방향(rad). 음수가 오른쪽이다
 const HAIL = [2.0, 4.4]; // 마주 오는 이를 불러 세우는 거리(m)
 const SWEEP = 0.34, HASTE = 1.45; // 비질하며 옮기는 빠르기와 가장 바쁜 걸음(m/s)
+const DRIFT = 0.35; // 돌아서는 사람이 가던 쪽으로 더 밀려가는 시간(초)
+const EARSHOT = 5, EYESHOT = 12, WALL = -0.7; // 거절하는 말이 들리는 거리와 건네는 모습이 보이는 거리(m). 둘 사이를 이보다 깊이 가로막는 것은 집뿐이고 우물이나 울타리 너머는 보인다
+const TATTLE = 0.4; // 말할 차례가 왔을 때 주인공 소식을 꺼내는 비율
+const HAILED = 150; // 같은 사람이 주인공에게 다시 먼저 말을 건네기까지(초)
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), heading = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]), building = (id) => BUILDINGS.find((b) => b.id === id);
 /** yaw를 보고 선 사람의 [왼쪽, 앞] 좌표를 세계 자리로 */
@@ -37,7 +43,8 @@ class Resident {
   constructor(town, { id, name, role, pace }, tag) {
     this.id = id; this.name = name; this.role = role;
     this.pos = [0, 0]; this.yaw = 0; this.speed = 0; this.turn = 0; // turn은 도는 빠르기(rad/s)
-    this.action = 'inside'; this.gesture = 0; this.lookAt = null; this.seat = null; this.carry = null; this.visible = false;
+    this.action = 'inside'; this.gesture = 0; this.lookAt = null; this.seat = null; this.carry = null; this.reach = null; this.visible = false;
+    this.line = null; this.lineLeft = 0; this.attending = false; // 소리 내어 한 말과 그 말이 남는 시간, 주인공과 마주 이야기하는 중인가
     this.pace = pace; this.#town = town; this.#tag = tag * 7 + 1;
   }
   /** 몸이 차지한 자리. 앉으면 발이 아니라 엉덩이다. */
@@ -45,6 +52,8 @@ class Resident {
   get head() { const [x, z] = this.body; return [x, this.seat ? this.seat.pos[1] + 0.74 : heightAt(x, z) + 1.55, z]; }
   /** 보이지 않는 동안 옮겨 놓는다. */
   place(pos, yaw) { this.pos = [...pos]; this.yaw = wrapAngle(yaw); this.speed = this.turn = this.#sway = 0; }
+  /** 곁에 들리게 한마디 한다. */
+  say(text, seconds = 1.6 + text.length * 0.07) { this.line = text; this.lineLeft = seconds; }
   /** 사람마다 다르게 천천히 오르내리는 -1..1 값 */
   drift(rate) { return noise2(this.#town.time * rate, this.#tag); }
 
@@ -119,7 +128,7 @@ class Resident {
   /** 멈추어 선다. yaw를 주면 그쪽으로 돌아선다. 걸어오는 주인공이 곧 닿을 것 같으면 옆으로 비켜선다. */
   rest(dt, yaw = null) {
     if (this.speed > 0.05 && !this.#sway || this.seat || this.action === 'work') { this.#stride(dt, yaw, 0); return; } this.#spin(dt, yaw);
-    const p = this.#town.player, dx = this.pos[0] - p.pos[0], dz = this.pos[1] - p.pos[1], s = Math.sin(p.yaw), c = Math.cos(p.yaw), ahead = dx * s + dz * c, side = dx * c - dz * s, near = p.speed > 0.3 && ahead > 0 && ahead < 0.7 + p.speed * 1.1 && Math.abs(side) < 0.78;
+    const p = this.#town.player, dx = this.pos[0] - p.pos[0], dz = this.pos[1] - p.pos[1], s = Math.sin(p.yaw), c = Math.cos(p.yaw), ahead = dx * s + dz * c, side = dx * c - dz * s, near = !this.attending && p.speed > 0.3 && ahead > 0 && ahead < 0.7 + p.speed * 1.1 && Math.abs(side) < 0.78;
     this.#sway = lerp(this.#sway, near ? (side < 0 ? -0.75 : 0.75) : 0, damp(0.1, dt)); if (!near && Math.abs(this.#sway) < 0.03) this.#sway = 0; this.speed = this.#sway ? this.#shift(c * this.#sway * dt, -s * this.#sway * dt) / dt : 0;
   }
   /** 문턱과 의자 앞처럼 정해진 선을 곧게 간다. yaw를 주면 몸은 그쪽을 본 채로 옮긴다. stop이 거짓이면 멈추지 않고 지난다. 다 가면 참이다. */
@@ -133,14 +142,18 @@ class Resident {
 // ── 이야기 ──────────────────────────────────────────────────────────────
 /** 둘 이상이 나누는 이야기. 한 사람씩 말하고 나머지는 그를 본다. */
 class Talk {
-  constructor(town, minds, seconds) { this.rng = town.rng.fork(town.tick); this.minds = []; this.left = seconds; this.beat = this.rng.range(0.2, 0.9); this.speaker = null; this.away = null; minds.forEach((m) => this.join(m)); this.last = this.rng.pick(minds); town.talks.add(this); }
+  constructor(town, minds, seconds) { this.rng = town.rng.fork(town.tick); this.minds = []; this.left = seconds; this.beat = this.rng.range(0.2, 0.9); this.speaker = null; this.away = null; this.town = town; this.tale = null; minds.forEach((m) => this.join(m)); this.last = this.rng.pick(minds); town.talks.add(this); }
   get over() { return this.left <= 0 || this.minds.length < 2; }
   join(mind) { mind.talk = this; this.minds.push(mind); }
-  leave(mind) { mind.talk = null; mind.focus = null; this.minds = this.minds.filter((m) => m !== mind); }
+  leave(mind) { if (mind === this.speaker) this.tale = null; mind.talk = null; mind.focus = null; this.minds = this.minds.filter((m) => m !== mind); }
+  /** 꺼낸 소식이 끝까지 들렸다. 듣던 사람이 알게 되고, 가까이 있으면 주인공을 돌아본다. */
+  pass() { const { speaker, tale, town } = this; this.tale = null; for (const m of this.minds) if (town.memory.tell(speaker.def.id, m.def.id, tale.deed)) m.peek(); }
+  /** 한 사람이 주인공과 말하는 동안 나머지는 말을 멈추고 두 사람을 본다. */
+  listen(dt) { const centre = this.minds.find((m) => m.guest); for (const m of this.minds) if (m !== centre) { m.body.gesture = lerp(m.body.gesture, 0, damp(0.16, dt)); m.focus = m.body.gesture > 0.3 ? null : centre.body.head; } }
   update(dt) {
-    const { rng } = this; this.left -= dt; if (this.over) { this.minds.forEach((m) => this.leave(m)); return; }
+    const { rng, town } = this; if (!this.over && this.minds.some((m) => m.guest)) return this.listen(dt); this.left -= dt; if (this.over) { this.tale = null; this.minds.forEach((m) => this.leave(m)); return; }
     if ((this.beat -= dt) < 0) { // 말이 끝나면 잠깐 쉬고, 대개 다른 사람이 받는다
-      if (this.speaker) { this.last = this.speaker; this.speaker = null; this.beat = rng.range(0.25, 1.3); } else { this.speaker = rng.next() < 0.82 ? rng.pick(this.minds.filter((m) => m !== this.last)) : this.last; this.beat = rng.range(1.8, 7.5); }
+      if (this.speaker) { if (this.tale) this.pass(); this.last = this.speaker; this.speaker = null; this.beat = rng.range(0.25, 1.3); } else { this.speaker = rng.next() < 0.82 ? rng.pick(this.minds.filter((m) => m !== this.last)) : this.last; this.beat = rng.range(1.8, 7.5); const tale = town.memory.gossip(this.speaker.def.id, this.minds.map((m) => m.def.id)); if (tale && rng.next() < TATTLE) { this.tale = tale; const { body } = this.speaker; body.say(rumor(body.id, this.tale)); this.beat = body.lineLeft; this.speaker.peek(); } }
       this.away = rng.next() < 0.22 ? rng.pick(this.minds) : null;
     }
     const centre = this.speaker ?? this.last; for (const m of this.minds) { const b = m.body, to = m !== centre ? centre : m !== this.last && this.minds.includes(this.last) ? this.last : this.minds.find((o) => o !== m); b.gesture = lerp(b.gesture, m === this.speaker ? 0.72 + 0.28 * b.drift(0.7) : 0, damp(0.16, dt)); m.focus = this.away === m ? null : to.body.head; }
@@ -154,14 +167,32 @@ class Mind {
     Object.assign(this, { town, body, def, rng }); this.inside = null; this.recent = []; this.met = new Map(); // met은 누구와 언제 이야기했나
     this.focus = null; this.glance = null; this.calm = rng.range(0.5, 3); this.noticed = false; // 하던 일이 보게 하는 곳, 잠깐 눈을 돌린 곳, 다음 눈길까지의 시간, 가까이 온 주인공을 알아챘나
     this.talk = null; this.call = null; this.open = false; this.mate = null; // 나누는 이야기, 길에서 불러 세운 일, 지금 불러도 되나, 뒤따라오는 짝
+    this.guest = false; this.voice = 0; this.stepping = false; this.resting = false; this.summons = false; this.visited = false; this.errand = null; this.hailed = -HAILED; // 주인공과 이야기하는 중인가, 그때 말하는 정도, 문턱이나 의자로 옮기는 중인가, 집 안에서 쉬는 중인가, 문을 두드린 소리를 들었나, 나와서 만났나, 이야기 끝에 하러 갈 일, 먼저 말을 건넨 때
     this.script = this.live(); this.script.next();
   }
-  update(dt) { this.script.next(dt); const { body } = this; if (body.action === 'walk' || body.action === 'stand') body.action = body.speed > 0.05 ? 'walk' : 'stand'; if (!this.talk) body.gesture = lerp(body.gesture, 0, damp(0.15, dt)); this.gaze(dt); }
+  update(dt) {
+    const { body } = this; if (this.guest) this.attend(dt); else this.script.next(dt); if (body.line && (body.lineLeft -= dt) < 0) body.line = null; if (this.guest) { this.gaze(dt); return; }
+    if (body.action === 'walk' || body.action === 'stand') body.action = body.speed > 0.05 ? 'walk' : 'stand'; if (!this.talk) body.gesture = lerp(body.gesture, body.line ? 0.7 : 0, damp(0.15, dt)); this.gaze(dt);
+  }
+
+  // ── 주인공과 ──
+  /** 지금 말을 걸 수 있나. 문턱을 넘거나 의자에 앉는 중에는 잠깐 안 된다. */
+  get free() { return this.body.visible && !this.guest && !this.stepping; }
+  /** 하던 일을 그대로 두고 주인공과 마주한다. 각본은 멈춰 있다가 이야기가 끝나면 이어진다. */
+  receive() { const { body } = this; this.guest = this.visited = body.attending = true; this.was = body.action; this.voice = 0; body.line = null; }
+  /** 이야기를 마친다. errand(마음)를 주면 하던 일을 접고 그것부터 한다. */
+  release(errand = null) { const { body } = this; this.guest = body.attending = false; if (!body.seat) body.action = this.was; this.focus = null; this.glance = () => this.town.heroHead; this.calm = 1.2; if (errand) { this.errand = errand; this.talk?.leave(this); } }
+  attend(dt) {
+    const { body, town } = this, to = heading(body.body, town.player.pos); if (body.seat) body.rest(dt, body.seat.yaw); else { const busy = this.was === 'work' && Math.abs(wrapAngle(to - body.yaw)) < 1.1; body.rest(dt, busy ? null : to); if (this.was !== 'work' && body.speed < 0.05) body.action = 'talk'; } // 일하던 사람은 연장을 쥔 채 고개만 돌리고, 등지고 있었으면 돌아선다
+    body.gesture = lerp(body.gesture, this.voice, damp(0.14, dt)); this.focus = town.heroHead; this.glance = null;
+  }
+  /** 이야기에 나온 주인공이 보이면 슬쩍 돌아본다. */
+  peek() { if (this.town.sees(this, 1.9, 14)) { this.glance = () => this.town.heroHead; this.calm = this.rng.range(1.0, 1.9); } }
 
   /** 눈길. 가까이 온 주인공, 이야기 상대나 하던 일, 지나가는 사람과 풍경을 본다. */
   gaze(dt) {
     const { body, town, rng } = this; if (!body.visible) { body.lookAt = null; return; } const hero = () => town.heroHead, sees = (p, wide, far) => { const at = [p[0], p[2]], d = dist(body.body, at); return d > 0.5 && d < far && Math.abs(wrapAngle(heading(body.body, at) - body.yaw)) < wide; }, near = dist(body.body, town.player.pos);
-    if (near > 4.5) this.noticed = false; else if (!this.noticed && sees(hero(), 1.9, 3)) { this.noticed = true; if (rng.next() < (this.talk ? 0.35 : 0.72)) { this.glance = hero; this.calm = rng.range(1.2, 2.8); } }
+    if (this.guest) { body.lookAt = [...hero()]; return; } if (near > 4.5) this.noticed = false; else if (!this.noticed && sees(hero(), 1.9, 3)) { this.noticed = true; const word = this.talk || town.time - this.hailed < HAILED ? null : hail(town.memory, this.def.id); if (word) { this.hailed = town.time; body.say(word); this.glance = hero; this.calm = body.lineLeft; } else if (rng.next() < (this.talk ? 0.35 : 0.72)) { this.glance = hero; this.calm = rng.range(1.2, 2.8); } }
     this.calm -= dt; if (this.glance && (this.calm < 0 || !sees(this.glance(), 1.9, 60))) { this.glance = null; this.calm = rng.range(1.5, 6); }
     if (!this.glance && !this.talk && this.calm < 0) {
       const people = town.minds.filter((m) => m !== this && m.body.visible && sees(m.body.head, 1.2, 8)), views = town.sights.filter((s) => sees(s, 1.0, 40));
@@ -175,15 +206,16 @@ class Mind {
   *hold(seconds, yaw = () => null, until = () => false) { for (let t = 0; t < seconds; ) { if (until()) return true; const dt = yield; t += dt; this.body.rest(dt, yaw()); } return false; }
   *face(yaw) { const { body } = this; yield* this.hold(3, () => yaw, () => Math.abs(wrapAngle(yaw - body.yaw)) < 0.05 && body.speed < 0.05); }
   /** 문턱이나 의자 앞의 정해진 자리로 곧게 간다. 6초 안에 못 가면 거짓이다. */
-  *step(to, how) { for (let t = 0; t < 6; ) { const dt = yield; t += dt; if (this.body.tread(dt, to, how)) return true; } return false; }
+  *step(to, how) { this.stepping = true; try { for (let t = 0; t < 6; ) { const dt = yield; t += dt; if (this.body.tread(dt, to, how)) return true; } return false; } finally { this.stepping = false; } }
 
-  /** to까지 걷는다. 못 가면 거짓이다. door를 주면 그 문이 빌 때까지 앞에서 기다린다. friendly면 마주친 이와 이야기할 수 있다. */
-  *go(to, { pace = 1, door = null, arrive = true, friendly = true } = {}) {
+  /** to까지 걷는다. 못 가면 거짓이다. door를 주면 그 문이 빌 때까지 앞에서 기다린다. friendly면 마주친 이와 이야기할 수 있다. 새 볼일이 생기면 그만두는데, sure면 끝까지 간다. */
+  *go(to, { pace = 1, door = null, arrive = true, friendly = true, sure = false } = {}) {
     const { body, town, rng } = this; if (!body.visible) yield* this.leave(); let avoid = [], waited = 0;
     for (let tries = 0; tries < 6; tries++) {
       yield* this.hold(5, undefined, () => town.mayPlan()); const path = planPath(body.pos, to, town.net, avoid); avoid = []; if (dist(path.at(-1), to) > 0.6) { yield* this.hold(rng.range(0.8, 2)); continue; }
       body.take(path, arrive); let best = Infinity, still = 0;
       while (still < 1.8) { // 이만큼 나아가지 못하면 선 사람을 돌아가는 길을 다시 찾는다
+        if (this.errand && !sure) return false;
         this.open = friendly && door?.by !== this; const dt = yield; this.open = false; if (this.call) { yield* this.answer(); break; }
         if (door && dist(body.pos, to) < 2.6) { door.by ??= this; if (door.by !== this) { body.rest(dt, heading(body.pos, to)); if ((waited += dt) > 20) return false; continue; } }
         const left = body.follow(dt, body.pace * pace * (1 + 0.04 * body.drift(0.2))); if (left < (arrive ? 0.10 : 0.45)) return true; if (left < best - 0.25) { best = left; still = 0; } else still += dt;
@@ -196,19 +228,31 @@ class Mind {
   *enter(id, seconds) {
     if (this.inside !== id) {
       const door = this.town.doors[id], [gate, ...sill] = door.way;
-      try { if (!(yield* this.go(gate, { door, arrive: false })) || door.by !== this) return false; for (const p of sill) if (!(yield* this.step(p, { stop: false }))) { yield* this.step(gate); return false; } this.vanish(id); } finally { if (door.by === this) door.by = null; }
+      try { if (!(yield* this.go(gate, { door, arrive: false })) || door.by !== this || !(yield* this.square(door))) return false; for (const p of sill) if (!(yield* this.step(p, { stop: false }))) { yield* this.step(gate); return false; } this.vanish(id); } finally { if (door.by === this) door.by = null; }
     }
     yield* this.stay(seconds); return true;
   }
+  /** 문과 나란히 선다. 벽을 따라 걸어온 사람은 돌아서는 동안에도 옆으로 밀려가, 그대로 문턱을 넘으면 문틀에 몸이 스친다. 이미 나란하면 멈추지 않는다. 못 서면 거짓이다. */
+  *square({ way: [gate, ...sill] }) {
+    const { body } = this, into = heading(gate, sill.at(-1)), s = Math.sin(into), c = Math.cos(into), off = () => { const x = body.pos[0] - gate[0], z = body.pos[1] - gate[1]; return [x * c - z * s, x * s + z * c]; }; // [옆으로, 문 쪽으로] 벗어난 거리
+    if (Math.abs(off()[0] + Math.sin(body.yaw - into) * body.speed * DRIFT) < 0.3) return true; yield* this.face(into); return yield* this.step(local(gate, into, 0, clamp(off()[1], 0, 0.35)), { yaw: into });
+  }
   /** 들어갈 때까지 되풀이해서 간다. 손에 든 것은 안에 두고 나온다. */
-  *bring(id, seconds) { while (!(yield* this.enter(id, 0))) yield* this.hold(this.rng.range(1, 3)); this.body.carry = null; yield* this.stay(seconds); }
+  *bring(id, seconds) { while (!(yield* this.enter(id, 0))) { if (this.errand) return; yield* this.hold(this.rng.range(1, 3)); } this.body.carry = null; yield* this.stay(seconds); }
   vanish(id) { const { body } = this; Object.assign(body, { visible: false, action: 'inside', speed: 0, turn: 0, gesture: 0 }); this.inside = id; this.focus = this.glance = null; }
-  /** 안에 머문다. 마당이 비면 하나둘 일찍 나온다. */
-  *stay(seconds) { for (let t = 0; t < seconds; ) { const dt = yield; t += dt; if (t > 8 && this.town.lonely && this.rng.next() < dt * 0.07) return; } }
+  /** 안에 머문다. 마당이 비면 하나둘 일찍 나온다. 누가 문을 두드리면 나가 본다. */
+  *stay(seconds) {
+    this.resting = true; try { for (let t = 0; t < seconds && !this.summons; ) { const dt = yield; t += dt; if (t > 8 && this.town.lonely && this.rng.next() < dt * 0.07) return; } } finally { this.resting = false; }
+    if (this.summons) yield* this.answerDoor();
+  }
+  /** 문을 두드린 주인공에게 나가서 말을 걸기를 기다린다. */
+  *answerDoor() {
+    const { body, town } = this, hero = () => heading(body.pos, town.player.pos); this.summons = this.visited = false; yield* this.leave(); body.say(atDoor(town.memory, this.def.id)); this.hailed = town.time; this.focus = town.heroHead; yield* this.hold(14, hero, () => this.visited || !!this.errand); this.focus = null; yield* this.hold(0.8, hero);
+  }
   /** 안에 있던 사람이 문 앞이 비기를 기다려 나온다. */
   *leave(action = 'stand', pace = this.body.pace) {
     const { body, town } = this, door = town.doors[this.inside], line = [...door.way].reverse(); while (door.by || town.others(body).some((o) => line.some((p) => Math.hypot(o.x - p[0], o.z - p[1]) < TOUCH + 0.25))) yield;
-    door.by = this; body.place(line[0], door.yaw); body.visible = true; body.action = action; this.inside = null; for (const p of line.slice(1)) while (!(yield* this.step(p, { stop: false, pace }))); door.by = null;
+    door.by = this; body.place(line[0], door.yaw); body.carry ??= town.burden(this); body.visible = true; body.action = action; this.inside = null; for (const p of line.slice(1)) while (!(yield* this.step(p, { stop: false, pace }))); door.by = null;
   }
 
   // ── 함께하기 ──
@@ -232,7 +276,7 @@ class Mind {
   /** 약속한 자리에 서서 상대가 닿기를 기다린다. 둘 다 와서 마주 보면 참이다. until()이 참이면 그만둔다. */
   *await(plan, other, seconds, until = () => false) {
     const { body, town } = this, close = () => { const o = other()?.body; return o?.visible && dist(o.pos, body.pos) < 5 ? o : null; }, yaw = () => { const o = close(); this.focus = o ? o.head : null; return o ? heading(body.pos, o.pos) : heading(body.pos, SQUARE.center) + 0.4 * body.drift(0.16); };
-    for (let t = 0; t < seconds && !plan.over && !until(); ) { const dt = yield; t += dt; body.rest(dt, yaw()); const o = close(); if (o && dist(o.pos, body.pos) < 1.7 && body.speed < 0.05 && Math.abs(wrapAngle(heading(body.pos, o.pos) - body.yaw)) < 0.3) plan.here.add(this); if (plan.here.size === 2) { this.focus = null; return true; } }
+    for (let t = 0; t < seconds && !plan.over && !this.errand && !until(); ) { const dt = yield; t += dt; body.rest(dt, yaw()); const o = close(); if (o && dist(o.pos, body.pos) < 1.7 && body.speed < 0.05 && Math.abs(wrapAngle(heading(body.pos, o.pos) - body.yaw)) < 0.3) plan.here.add(this); if (plan.here.size === 2) { this.focus = null; return true; } }
     this.focus = null; return false;
   }
   /** 마당에서 만나 이야기한다. 기다리는 사람이 있으면 그리로 가고, 없으면 자리를 잡고 기다린다. 이야기가 끝나고 함께 걸어가기도 한다. */
@@ -256,7 +300,7 @@ class Mind {
   /** 앞장선 leader의 곁에서 문 앞까지 나란히 걷고, 뒤따라 들어간다. */
   *accompany(leader, id) {
     const { body, rng, town } = this, mate = leader.body, gate = town.doors[id].way[0]; yield* this.hold(rng.range(0.3, 0.7)); const s = (body.pos[0] - mate.pos[0]) * Math.cos(mate.yaw) - (body.pos[1] - mate.pos[1]) * Math.sin(mate.yaw), side = s < 0 ? -1 : 1;
-    for (let t = 0; t < 90 && leader.mate === this && mate.visible && dist(mate.pos, gate) > 3; ) { const dt = yield; t += dt; body.beside(dt, mate, side); } yield* this.enter(id, rng.range(28, 80));
+    for (let t = 0; t < 90 && !this.errand && leader.mate === this && mate.visible && dist(mate.pos, gate) > 3; ) { const dt = yield; t += dt; body.beside(dt, mate, side); } yield* this.enter(id, rng.range(28, 80));
   }
 
   // ── 쉬기 ──
@@ -271,34 +315,35 @@ class Mind {
   }
   /** 앉아 있다가 앞이 비면 일어선다. */
   *seated({ seat, way }, seconds) {
-    const { body, town } = this, stand = way.at(-1); body.seat = seat; body.action = 'sit'; for (let t = 0; t < seconds || town.others(body).some((o) => Math.hypot(o.x - stand[0], o.z - stand[1]) < TOUCH + 0.02); ) { const dt = yield; t += dt; body.rest(dt, seat.yaw); }
+    const { body, town } = this, stand = way.at(-1); body.seat = seat; body.action = 'sit'; for (let t = 0; (t < seconds && !this.errand) || town.others(body).some((o) => Math.hypot(o.x - stand[0], o.z - stand[1]) < TOUCH + 0.02); ) { const dt = yield; t += dt; body.rest(dt, seat.yaw); }
     this.talk?.leave(this); body.seat = null; body.action = 'stand'; yield* this.hold(1.1, () => seat.yaw);
   }
   /** 우물가나 물가에 서서 한곳을 본다. kind는 자리의 종류다. */
-  *linger(kind, seconds) { const { town } = this, spot = town.freeSpot(kind, this.rng); if (!spot) return false; spot.by = this; try { if (!(yield* this.go(spot.a))) return false; yield* this.face(heading(spot.a, [spot.look[0], spot.look[2]])); this.focus = spot.look; yield* this.hold(seconds); return true; } finally { spot.by = null; this.focus = null; } }
+  *linger(kind, seconds) { const { town } = this, spot = town.freeSpot(kind, this.rng); if (!spot) return false; spot.by = this; try { if (!(yield* this.go(spot.a))) return false; yield* this.face(heading(spot.a, [spot.look[0], spot.look[2]])); this.focus = spot.look; yield* this.hold(seconds, undefined, () => !!this.errand); return true; } finally { spot.by = null; this.focus = null; } }
 
   // ── 일과 심부름 ──
-  *work({ at, yaw }, seconds) { const { body } = this; if (!(yield* this.go(at))) return; yield* this.face(yaw); body.action = 'work'; yield* this.hold(seconds, () => yaw); body.action = 'stand'; yield* this.hold(0.6, () => yaw); }
-  /** 비를 든 채 문을 나서서 문 앞을 쓸고, 그대로 들어간다. 비는 보이는 동안 손에서 사라지지 않는다. */
+  *work({ at, yaw }, seconds) { const { body } = this; if (!(yield* this.go(at))) return; yield* this.face(yaw); body.action = 'work'; yield* this.hold(seconds, () => yaw, () => !!this.errand); body.action = 'stand'; yield* this.hold(0.6, () => yaw); }
+  /** 비를 든 채 문을 나서서 문 앞을 쓸고, 그대로 들어간다. 비는 보이는 동안 손에서 사라지지 않으므로, 새 볼일이 생겨도 비부터 들여놓는다. */
   *sweep(strokes) {
     const { body, town, rng } = this, door = town.doors[this.inside], calm = { pace: SWEEP / body.pace, friendly: false }, floor = [-2.1, -1.1, 1.2, 2.2].flatMap((side) => [0.95, 1.4].map((front) => local([door.pos[0], door.pos[2]], door.yaw, side, front))).filter((p) => town.net.clearance(...p) > 0.4); yield* this.leave('work', SWEEP);
-    for (let i = 0; i < strokes && floor.length; i++) { yield* this.go(rng.pick(floor), calm); const yaw = door.yaw + rng.range(-0.7, 0.7); yield* this.hold(rng.range(5, 12), () => yaw); }
-    while (!((yield* this.go(door.way[0], { ...calm, door })) && door.by === this && (yield* this.step(door.way.at(-1), { pace: SWEEP, stop: false })))) { if (door.by === this) door.by = null; yield* this.hold(2); } this.vanish(door.id); door.by = null; yield* this.stay(rng.range(7, 14));
+    for (let i = 0; i < strokes && floor.length && !this.errand; i++) { yield* this.go(rng.pick(floor), calm); const yaw = door.yaw + rng.range(-0.7, 0.7); yield* this.hold(rng.range(5, 12), () => yaw, () => !!this.errand); }
+    while (!((yield* this.go(door.way[0], { ...calm, door, sure: true })) && door.by === this && (yield* this.step(door.way.at(-1), { pace: SWEEP, stop: false })))) { if (door.by === this) door.by = null; yield* this.hold(2); } this.vanish(door.id); door.by = null; if (!this.errand) yield* this.stay(rng.range(7, 14));
   }
   /** 물건을 들고 가서 그 집에 두고 온다. */
-  *deliver(carry, id, seconds = 14) { this.body.carry = carry; yield* this.bring(id, seconds); }
+  *deliver(carry, id, seconds = 14) { if (this.errand) return; this.body.carry = carry; yield* this.bring(id, seconds); }
   /** 우물에서 물을 길어 돌아온다. */
-  *water() { const from = this.inside; this.body.carry = 'bucket'; yield* this.linger('well', this.rng.range(9, 16)); yield* this.bring(from, 6); }
+  *water() { if (this.errand) return; const from = this.inside ?? this.def.home; this.body.carry = 'bucket'; yield* this.linger('well', this.rng.range(9, 16)); yield* this.bring(from, 6); }
 
   // ── 저녁 ──
   /** 쉬고 어울리다가, 집에 들어가고, 다른 볼일로 나온다. */
   *live() {
     const { def, town, rng } = this, far = dist(town.doors[def.home].way[0], SQUARE.center) > 60 ? 2 : 0; yield* OPENING[def.id](this); let last = null; // 집이 먼 사람은 더 놀다 간다
-    for (;;) { for (let n = rng.int(3, 5) + far; n > 0; n--) yield* this.pastime(); yield* this.bring(def.home, rng.range(35, 95)); last = rng.pick(ERRANDS[def.id].filter((e) => e !== last)); yield* last(this); }
+    for (;;) { for (let n = rng.int(3, 5) + far; n > 0; n--) yield* this.pastime(); yield* this.bring(def.home, rng.range(35, 95)); if (this.inside !== def.home) continue; last = rng.pick(ERRANDS[def.id].filter((e) => e !== last)); yield* last(this); }
   }
   /** 무엇을 하며 쉴지 고른다. 조금 전에 한 것은 덜 고르고, 누가 기다리면 이야기하러 간다. 물가에는 두 사람까지만 가서 마당이 비지 않는다. */
   *pastime() {
-    const { rng, town, recent } = this, waiting = !!this.invitation(), crowded = town.spots.sunset.filter((s) => s.by).length > 1, fresh = (k) => ((k === 'inn' && this.inside === 'inn') || (k === 'sunset' && crowded) ? 0 : recent[0] === k ? 0.08 : recent[1] === k ? 0.45 : 1) * (k === 'chat' && waiting ? 3 : 1), [what] = draw(rng, Object.entries(this.def.likes), ([k, w]) => w * fresh(k)); this.recent = [what, recent[0]];
+    if (this.errand) { const { errand } = this; this.errand = null; yield* errand(this); return; }
+    const { rng, town, recent } = this, waiting = !!this.invitation(), crowded = town.spots.sunset.filter((s) => s.by).length > 1, fresh = (k) => ((k === 'inn' && (this.inside === 'inn' || town.burden(this) === 'fish')) || (k === 'sunset' && crowded) ? 0 : recent[0] === k ? 0.08 : recent[1] === k ? 0.45 : 1) * (k === 'chat' && waiting ? 3 : 1), [what] = draw(rng, Object.entries(this.def.likes), ([k, w]) => w * fresh(k)); this.recent = [what, recent[0]];
     if (!(yield* PASTIMES[what](this, rng)) && this.body.visible) yield* this.hold(rng.range(1, 3.5));
   }
 }
@@ -314,7 +359,7 @@ const OPENING = {
   *farmer(m) { const seat = m.town.net.seats[0]; if (!seat) return indoors(m, 'farm'); seat.by = m; outdoors(m, seat.way.at(-1), seat.seat.yaw); yield* m.seated(seat, 75); seat.by = null; },
   *farmwife(m) { outdoors(m, between(road.west[1], road.west[2], 0.7), 1.7, 'basket'); yield* m.deliver('basket', 'inn', 18); },
   *woodcutter(m) { outdoors(m, road.east[1], -1.5, 'axe'); yield* m.deliver('axe', 'h1', 16); },
-  *fisher(m) { const { a, look } = m.town.spots.sunset.at(-1), yaw = heading(a, [look[0], look[2]]); outdoors(m, a, yaw, 'fish'); m.focus = look; yield* m.hold(34, () => yaw); m.focus = null; yield* m.deliver('fish', 'inn', 22); },
+  *fisher(m) { const { a, look } = m.town.spots.sunset.at(-1), yaw = heading(a, [look[0], look[2]]); outdoors(m, a, yaw, m.town.memory.active('fish') ? null : 'fish'); m.focus = look; yield* m.hold(34, () => yaw, () => !!m.errand); m.focus = null; if (m.town.settled('fish')) yield* m.deliver('fish', 'inn', 22); },
   *shopkeeper(m) { indoors(m, 'shop'); yield* m.sweep(6); },
   *innkeeper(m) { indoors(m, 'inn'); yield* m.stay(16); yield* m.water(); },
   *elder(m) { indoors(m, 'h5'); yield* m.stay(5); yield* m.sit(110); },
@@ -325,11 +370,14 @@ const ERRANDS = {
   farmer: [function* (m) { m.body.carry = 'hoe'; yield* m.work(FIELD, m.rng.range(30, 50)); yield* m.bring('farm', 12); }, (m) => m.deliver('basket', 'inn'), (m) => m.deliver('basket', 'shop')],
   farmwife: [(m) => m.deliver('basket', 'shop'), (m) => m.deliver('basket', 'inn'), (m) => m.sweep(4)],
   woodcutter: [(m) => m.deliver('basket', 'inn'), (m) => m.deliver('axe', 'smithy'), (m) => m.deliver('axe', 'barn')],
-  fisher: [function* (m) { yield* m.deliver('bucket', 'boat', 24); yield* m.deliver('fish', 'inn'); }, (m) => m.deliver('basket', 'shop'), (m) => m.linger('sunset', m.rng.range(30, 60))],
+  fisher: [function* (m) { yield* m.deliver('bucket', 'boat', 24); if (m.town.settled('fish')) yield* m.deliver('fish', 'inn'); }, (m) => m.deliver('basket', 'shop'), (m) => m.linger('sunset', m.rng.range(30, 60))],
   shopkeeper: [(m) => m.sweep(5), (m) => m.deliver('basket', 'inn'), (m) => m.water()],
   innkeeper: [(m) => m.water(), (m) => m.sweep(5), function* (m) { yield* m.bring('shop', 15); yield* m.deliver('basket', 'inn', 20); }],
   elder: [(m) => m.linger('well', 20), (m) => m.enter('h4', 40), (m) => m.linger('sunset', 45)],
 };
+
+/** 부탁이 끝난 뒤 받은 사람이 하러 가는 일. 여관 주인은 물고기를 들여놓고, 노인은 물통을 들고 집에 가고, 농부는 저녁을 먹으러 간다. */
+const AFTER = { fish: (m) => m.bring('inn', 30), water: (m) => m.bring('h5', 45), word: (m) => m.bring('farm', 70) };
 
 // ── 마을 ────────────────────────────────────────────────────────────────
 /** 서 있을 자리들. talk은 두 사람이 마주 보는 a와 b, 나머지는 a에 서서 look을 본다. 물건과 문 앞과 의자 앞을 피해 고른다. */
@@ -342,14 +390,14 @@ function findSpots(net, doors, rng) {
 }
 
 export class Village {
-  /** doors와 colliders는 buildBuildings와 Space가, seats는 buildProps가 준 것이다. seed가 같으면 같은 저녁이다. */
-  constructor({ doors, seats, colliders, seed }) {
-    this.time = 0; this.tick = 0; this.planned = -1; this.rng = new Random(seed); this.net = survey(colliders); this.net.furnish(seats); this.player = { pos: [1e4, 1e4], yaw: 0, speed: 0 }; this.heroHead = [1e4, 0, 1e4];
+  /** doors와 colliders는 buildBuildings와 Space가, seats는 buildProps가 준 것이다. seed와 memory가 같으면 같은 저녁이다. */
+  constructor({ doors, seats, colliders, seed, memory = new Memory() }) {
+    this.memory = memory; this.time = 0; this.tick = 0; this.planned = -1; this.rng = new Random(seed); this.net = survey(colliders); this.net.furnish(seats); this.player = { pos: [1e4, 1e4], yaw: 0, speed: 0 }; this.heroHead = [1e4, 0, 1e4];
     this.doors = Object.fromEntries(Object.entries(doors).map(([id, { pos, yaw }]) => [id, { id, pos, yaw, by: null, way: (DOORWAYS[id] ?? DOORWAY).map(([side, front]) => local([pos[0], pos[2]], yaw, side, front)) }]));
     this.spots = findSpots(this.net, this.doors, this.rng.fork(1)); this.sights = SIGHTS.map(([x, y, z]) => [x, heightAt(x, z) + y, z]); this.talks = new Set(); this.meetings = []; this.lonely = false; this.quiet = new Map(); // quiet은 둘러앉은 자리마다 다음 이야기를 시작할 때
     /**
      * 화면은 이것만 읽는다. { id, name, role, pos: [x, z], yaw, speed, turn, action: 'walk' | 'stand' | 'talk' | 'sit' | 'work' | 'inside', gesture: 0..1 말하는 정도,
-     * lookAt: [x, y, z] | null, seat: { pos, yaw } | null, carry: null | 'basket' | 'axe' | 'hoe' | 'bucket' | 'fish', visible }
+     * lookAt: [x, y, z] | null, attending 주인공과 이야기하는 중, line: 곁에 들리게 한 말 | null, seat: { pos, yaw } | null, carry: null | 'basket' | 'axe' | 'hoe' | 'bucket' | 'fish', reach: 곧 건네받을 물건 { item, left: 1에서 0으로 준다 } | null, visible }
      */
     this.residents = CAST.map((def, i) => new Resident(this, def, i)); this.minds = CAST.map((def, i) => new Mind(this, this.residents[i], def, this.rng.fork(i + 10)));
   }
@@ -357,8 +405,26 @@ export class Village {
   /** dt초만큼 나아간다. player는 주인공 { pos: [x, z], yaw, speed }다. */
   update(dt, player) {
     this.player = player; const [x, z] = player.pos; this.heroHead = [x, heightAt(x, z) + 1.5, z];
-    for (let left = dt; left > 1e-6; ) { const step = Math.min(left, 0.05); left -= step; this.time += step; this.tick++; this.greet(); this.gather(); for (const m of this.minds) m.update(step); for (const t of this.talks) { t.update(step); if (t.over) this.talks.delete(t); } }
+    for (let left = dt; left > 1e-6; ) { const step = Math.min(left, 0.05); left -= step; this.time += step; this.memory.clock += step; this.tick++; this.greet(); this.gather(); for (const m of this.minds) m.update(step); for (const t of this.talks) { t.update(step); if (t.over) this.talks.delete(t); } }
   }
+  // ── 주인공이 하는 일 ──
+  mind(id) { return this.minds.find((m) => m.def.id === id); }
+  /** 부탁하려고 들고 다니는 물건. 주인공이 아직 맡지 않은 동안만 있다. */
+  burden({ def }) { const f = Object.keys(FAVORS).find((k) => FAVORS[k].from === def.id && FAVORS[k].item && (this.memory.stages[k] === 'open' || this.memory.stages[k] === 'refused')); return f ? FAVORS[f].item : null; }
+  /** 부탁이 끝났나. 그 뒤로는 어부가 새로 잡은 것을 손수 나른다. */
+  settled(favor) { return this.memory.stages[favor] === 'done'; }
+  /** mind가 주인공을 볼 수 있나. wide는 보는 방향에서 벌어진 각, far는 거리다. 집에 가리면 못 본다. */
+  sees({ body }, wide, far) { const at = this.player.pos, d = dist(body.body, at); return body.visible && d < far && (d < 2 || Math.abs(wrapAngle(heading(body.body, at) - body.yaw)) < wide) && this.net.strait(body.body, at) > WALL; }
+  /** 부탁을 한 걸음 옮긴다. 물건이 손에서 손으로 넘어가고, 그 자리에서 본 사람이 기억한다. */
+  settle(move, favor) {
+    const { memory } = this, { from, to, item } = FAVORS[favor], giver = this.mind(from).body, taker = this.mind(to).body, near = move === 'finish' ? [1.9, EYESHOT] : [Infinity, EARSHOT];
+    memory.move(move, favor, move === 'fill' || move === 'accept' ? [] : this.minds.filter((m) => this.sees(m, ...near)).map((m) => m.def.id));
+    if (item && move === 'accept' && giver.carry === item) giver.carry = null; if (item && move === 'quit') giver.carry ??= item; if (item && move === 'finish') taker.carry ??= item; // 이미 통이나 바구니를 들었으면 거기에 담는다
+    return move === 'finish' ? AFTER[favor] : null;
+  }
+  /** 그 집 문을 두드린다. 안에 쉬는 사람 하나를 불러내어 돌려준다. wants에 앞에 적힌 사람이 먼저다. */
+  knock(id, wants = []) { const home = this.minds.filter((m) => m.inside === id && m.resting && !m.summons), who = wants.map((want) => home.find((m) => m.def.id === want)).find(Boolean) ?? home[0] ?? null; if (who) who.summons = true; return who; }
+
   /** 길 찾기는 한 번에 한 사람만 한다. */
   mayPlan() { if (this.planned === this.tick) return false; this.planned = this.tick; return true; }
   /** self가 비켜 갈 사람들. room은 닿지 않게 더 두는 틈이다. 이야기하는 사람 곁은 더 멀리 돈다. */
@@ -370,7 +436,7 @@ export class Village {
 
   /** 마주 걸어오는 두 사람이 이따금 멈추어 이야기한다. 문 앞이나 좁은 곳, 남이 이야기하는 곁에서는 그냥 지나간다. */
   greet() {
-    if (this.tick % 12) return; const free = this.minds.filter((m) => m.open && !m.mate && m.body.action === 'walk');
+    if (this.tick % 12) return; const free = this.minds.filter((m) => m.open && !m.guest && !m.mate && m.body.action === 'walk');
     free.forEach((a, i) => free.slice(i + 1).forEach((b) => {
       const p = a.body.pos, q = b.body.pos, d = dist(p, q), way = heading(p, q), mid = between(p, q, 0.5); if (a.call || b.call || d < HAIL[0] || d > HAIL[1] || Math.abs(wrapAngle(way - a.body.yaw)) > 0.9 || Math.abs(wrapAngle(way + Math.PI - b.body.yaw)) > 0.9 || this.time - (a.met.get(b) ?? -99) < 80) return;
       a.met.set(b, this.time); b.met.set(a, this.time); if (this.net.clearance(...mid) < 1.3 || Object.values(this.doors).some((o) => dist(o.way[0], mid) < 2.8) || this.residents.some((r) => r.action === 'talk' && dist(r.pos, mid) < 3.5) || this.rng.next() > 0.5) return; a.call = b.call = { minds: [a, b], ready: new Set(), talk: null };

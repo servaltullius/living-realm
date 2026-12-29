@@ -1,0 +1,20 @@
+{
+ "name": "VillageFarmer",
+ "faces": {
+  "Lorenzo": 0.75,
+  "Victor": 0.25
+ },
+ "contrast": 1.2,
+ "skin_from": "Lorenzo",
+ "eyes_from": "Victor",
+ "hair": "Hair_S_Casual",
+ "eyebrows": "Eyebrows_M_Messy",
+ "eyelashes": "Eyelashes_S_Fine",
+ "beard": "Beard_M_Stubble",
+ "mustache": "Mustache_M_Stubble",
+ "hair_color": {
+  "melanin": 0.62,
+  "redness": 0.12,
+  "whiteness": 0.42
+ }
+}

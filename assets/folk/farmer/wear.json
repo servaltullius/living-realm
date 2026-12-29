@@ -1,0 +1,151 @@
+{
+ "packed": 1094153,
+ "meshes": {
+  "shirt": {
+   "low": [
+    -0.378002,
+    0.91033,
+    -0.149073
+   ],
+   "size": [
+    0.755891,
+    0.605903,
+    0.322912
+   ],
+   "points": 25841
+  },
+  "trousers": {
+   "low": [
+    -0.18889,
+    0.29981,
+    -0.139381
+   ],
+   "size": [
+    0.376646,
+    0.683195,
+    0.254144
+   ],
+   "points": 18900
+  },
+  "hands": {
+   "low": [
+    -0.392485,
+    0.702747,
+    -0.03177
+   ],
+   "size": [
+    0.784981,
+    0.270897,
+    0.121404
+   ],
+   "points": 11372
+  }
+ },
+ "arrays": {
+  "shirt.p": {
+   "at": 0,
+   "type": "<u2",
+   "count": 77523
+  },
+  "shirt.n": {
+   "at": 155048,
+   "type": "i1",
+   "count": 103364
+  },
+  "shirt.bone": {
+   "at": 258412,
+   "type": "u1",
+   "count": 103364
+  },
+  "shirt.weight": {
+   "at": 361776,
+   "type": "u1",
+   "count": 103364
+  },
+  "shirt.a": {
+   "at": 465140,
+   "type": "u1",
+   "count": 103364
+  },
+  "shirt.index": {
+   "at": 568504,
+   "type": "<u4",
+   "count": 153588
+  },
+  "trousers.p": {
+   "at": 1182856,
+   "type": "<u2",
+   "count": 56700
+  },
+  "trousers.n": {
+   "at": 1296256,
+   "type": "i1",
+   "count": 75600
+  },
+  "trousers.bone": {
+   "at": 1371856,
+   "type": "u1",
+   "count": 75600
+  },
+  "trousers.weight": {
+   "at": 1447456,
+   "type": "u1",
+   "count": 75600
+  },
+  "trousers.a": {
+   "at": 1523056,
+   "type": "u1",
+   "count": 75600
+  },
+  "trousers.index": {
+   "at": 1598656,
+   "type": "<u4",
+   "count": 112464
+  },
+  "hands.p": {
+   "at": 2048512,
+   "type": "<u2",
+   "count": 34116
+  },
+  "hands.n": {
+   "at": 2116744,
+   "type": "i1",
+   "count": 45488
+  },
+  "hands.bone": {
+   "at": 2162232,
+   "type": "u1",
+   "count": 45488
+  },
+  "hands.weight": {
+   "at": 2207720,
+   "type": "u1",
+   "count": 45488
+  },
+  "hands.a": {
+   "at": 2253208,
+   "type": "u1",
+   "count": 45488
+  },
+  "hands.b": {
+   "at": 2298696,
+   "type": "u1",
+   "count": 45488
+  },
+  "hands.index": {
+   "at": 2344184,
+   "type": "<u4",
+   "count": 63192
+  },
+  "neck.id": {
+   "at": 2596952,
+   "type": "<u4",
+   "count": 1924
+  },
+  "neck.p": {
+   "at": 2604648,
+   "type": "<f4",
+   "count": 5772
+  }
+ }
+}

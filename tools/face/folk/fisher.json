@@ -1,0 +1,20 @@
+{
+ "faces": {
+  "VillageFisher": 1
+ },
+ "even": 0.25,
+ "rest": {
+  "mouthCornerPullL": 0.06,
+  "mouthCornerPullR": 0.06,
+  "eyeCheekRaiseL": 0.03,
+  "eyeCheekRaiseR": 0.03
+ },
+ "makeup": {
+  "rim": 0.5,
+  "tone": [
+   0.47,
+   0.298,
+   0.218
+  ]
+ }
+}

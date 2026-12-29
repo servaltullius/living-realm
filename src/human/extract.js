@@ -3,14 +3,14 @@ import { FORM } from './body.js';
 import { GRID, measured, sampled } from './field.js';
 import { jointTable, skinWeights, HEAD_AT } from './skeleton.js';
 
-export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7, gloves: 8, bare: 9, vest: 10, shorts: 11 };
+export const PART = { head: 0, hands: 1, tunic: 2, trousers: 3, gear: 4, boots: 5, cowl: 6, hat: 7, gloves: 8, bare: 9, vest: 10, shorts: 11, band: 12 }; // band는 모자에 두른 띠
 const N = 25, C = N - 1;       // 덩어리 하나의 표본 수와 칸 수
 const BATCH = 400;
 const REFINE_STEPS = 34;       // human_mesh.wgsl의 refine이 한 점에서 재는 횟수
 // 부위마다 찾아볼 상자(cm)
 const BOUNDS = {
   0: [[-14, 134, -16], [14, 182, 14]], 1: [[-50, 64, -14], [50, 102, 20]], 2: [[-46, 78, -20], [46, 156, 18]], 3: [[-22, 28, -20], [22, 104, 20]],
-  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]], 8: [[-50, 64, -14], [50, 102, 20]], 9: [[-46, -1, -20], [46, 152, 24]], 10: [[-20, 96, -18], [20, 154, 20]], 11: [[-24, 64, -20], [24, 102, 20]],
+  4: [[-46, 74, -24], [46, 152, 24]], 5: [[-24, -1, -16], [24, 46, 22]], 6: [[-26, 120, -28], [26, 156, 16]], 7: [[-22, 154, -22], [22, 188, 24]], 8: [[-50, 64, -14], [50, 102, 20]], 9: [[-46, -1, -20], [46, 152, 24]], 10: [[-20, 96, -18], [20, 154, 20]], 11: [[-24, 64, -20], [24, 102, 20]], 12: [[-22, 154, -22], [22, 188, 24]],
 };
 
 /** 한 사람의 생김새. human_head.wgsl의 prm과 짝이다. */
@@ -102,7 +102,7 @@ export class Extractor {
       }
     }
     const out = await this.run(this.refine, part, cell, prm, pos.slice(0, count * 4), count, count * 64, [Math.ceil(count / 64)], true);
-    return { part, count, data: out, indices: idx.slice(0, used) };
+    return { part, count, data: out, indices: idx.slice(0, used), hung: (shape.knife ?? 1) > 0.5 };
   }
 
   /** 머리 둘레에서 살과 옷(parts)의 겉면까지의 거리를 재어 둔다. */
@@ -120,7 +120,7 @@ export class Extractor {
       for (let v = 0; v < m.count; v++) {
         const s = v * 16, o = (v0 + v) * 44, d = m.data; const p = [d[s] / 100, d[s + 1] / 100, d[s + 2] / 100];
         f.set(p, o / 4); i16[o / 2 + 6] = d[s + 4] * 32767; i16[o / 2 + 7] = d[s + 5] * 32767; i16[o / 2 + 8] = d[s + 6] * 32767; i16[o / 2 + 9] = d[s + 7] * 32767;
-        const w = skinWeights(p, m.part); let left = 255; w.forEach(([b, x], k) => { const q = k === w.length - 1 ? left : Math.min(left, b8(x)); u8[o + 20 + k] = b; u8[o + 24 + k] = q; left -= q; });
+        const w = skinWeights(p, m.part, undefined, m.hung); let left = 255; w.forEach(([b, x], k) => { const q = k === w.length - 1 ? left : Math.min(left, b8(x)); u8[o + 20 + k] = b; u8[o + 24 + k] = q; left -= q; });
         for (let k = 0; k < 4; k++) { u8[o + 28 + k] = b8(d[s + 8 + k]); u8[o + 32 + k] = b8(d[s + 12 + k]); }
         f[o / 4 + 9] = 0; f[o / 4 + 10] = 0;
       }

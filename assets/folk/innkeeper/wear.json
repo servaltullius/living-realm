@@ -1,0 +1,237 @@
+{
+ "packed": 1695470,
+ "meshes": {
+  "shirt": {
+   "low": [
+    -0.385992,
+    0.904357,
+    -0.145568
+   ],
+   "size": [
+    0.772001,
+    0.61252,
+    0.323059
+   ],
+   "points": 33946
+  },
+  "vest": {
+   "low": [
+    -0.184577,
+    0.982222,
+    -0.151586
+   ],
+   "size": [
+    0.369154,
+    0.543097,
+    0.33457
+   ],
+   "points": 18507
+  },
+  "button": {
+   "low": [
+    -0.000503,
+    1.092816,
+    0.15642
+   ],
+   "size": [
+    0.015467,
+    0.238938,
+    0.027062
+   ],
+   "points": 336
+  },
+  "trousers": {
+   "low": [
+    -0.191708,
+    0.219735,
+    -0.141714
+   ],
+   "size": [
+    0.38376,
+    0.762619,
+    0.25755
+   ],
+   "points": 25185
+  },
+  "hands": {
+   "low": [
+    -0.393975,
+    0.702591,
+    -0.037733
+   ],
+   "size": [
+    0.787954,
+    0.25644,
+    0.126949
+   ],
+   "points": 11156
+  }
+ },
+ "arrays": {
+  "shirt.p": {
+   "at": 0,
+   "type": "<u2",
+   "count": 101838
+  },
+  "shirt.n": {
+   "at": 203676,
+   "type": "i1",
+   "count": 135784
+  },
+  "shirt.bone": {
+   "at": 339460,
+   "type": "u1",
+   "count": 135784
+  },
+  "shirt.weight": {
+   "at": 475244,
+   "type": "u1",
+   "count": 135784
+  },
+  "shirt.a": {
+   "at": 611028,
+   "type": "u1",
+   "count": 135784
+  },
+  "shirt.index": {
+   "at": 746812,
+   "type": "<u4",
+   "count": 202026
+  },
+  "vest.p": {
+   "at": 1554916,
+   "type": "<u2",
+   "count": 55521
+  },
+  "vest.n": {
+   "at": 1665960,
+   "type": "i1",
+   "count": 74028
+  },
+  "vest.bone": {
+   "at": 1739988,
+   "type": "u1",
+   "count": 74028
+  },
+  "vest.weight": {
+   "at": 1814016,
+   "type": "u1",
+   "count": 74028
+  },
+  "vest.a": {
+   "at": 1888044,
+   "type": "u1",
+   "count": 74028
+  },
+  "vest.index": {
+   "at": 1962072,
+   "type": "<u4",
+   "count": 108540
+  },
+  "button.p": {
+   "at": 2396232,
+   "type": "<u2",
+   "count": 1008
+  },
+  "button.n": {
+   "at": 2398248,
+   "type": "i1",
+   "count": 1344
+  },
+  "button.bone": {
+   "at": 2399592,
+   "type": "u1",
+   "count": 1344
+  },
+  "button.weight": {
+   "at": 2400936,
+   "type": "u1",
+   "count": 1344
+  },
+  "button.a": {
+   "at": 2402280,
+   "type": "u1",
+   "count": 1344
+  },
+  "button.index": {
+   "at": 2403624,
+   "type": "<u4",
+   "count": 1728
+  },
+  "trousers.p": {
+   "at": 2410536,
+   "type": "<u2",
+   "count": 75555
+  },
+  "trousers.n": {
+   "at": 2561648,
+   "type": "i1",
+   "count": 100740
+  },
+  "trousers.bone": {
+   "at": 2662388,
+   "type": "u1",
+   "count": 100740
+  },
+  "trousers.weight": {
+   "at": 2763128,
+   "type": "u1",
+   "count": 100740
+  },
+  "trousers.a": {
+   "at": 2863868,
+   "type": "u1",
+   "count": 100740
+  },
+  "trousers.index": {
+   "at": 2964608,
+   "type": "<u4",
+   "count": 150078
+  },
+  "hands.p": {
+   "at": 3564920,
+   "type": "<u2",
+   "count": 33468
+  },
+  "hands.n": {
+   "at": 3631856,
+   "type": "i1",
+   "count": 44624
+  },
+  "hands.bone": {
+   "at": 3676480,
+   "type": "u1",
+   "count": 44624
+  },
+  "hands.weight": {
+   "at": 3721104,
+   "type": "u1",
+   "count": 44624
+  },
+  "hands.a": {
+   "at": 3765728,
+   "type": "u1",
+   "count": 44624
+  },
+  "hands.b": {
+   "at": 3810352,
+   "type": "u1",
+   "count": 44624
+  },
+  "hands.index": {
+   "at": 3854976,
+   "type": "<u4",
+   "count": 61926
+  },
+  "neck.id": {
+   "at": 4102680,
+   "type": "<u4",
+   "count": 1679
+  },
+  "neck.p": {
+   "at": 4109396,
+   "type": "<f4",
+   "count": 5037
+  }
+ }
+}

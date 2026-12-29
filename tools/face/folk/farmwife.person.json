@@ -1,0 +1,18 @@
+{
+ "name": "VillageFarmwife",
+ "faces": {
+  "Jelena": 0.6,
+  "Vivian": 0.4
+ },
+ "contrast": 1.25,
+ "skin_from": "Jelena",
+ "eyes_from": "Jelena",
+ "hair": "Hair_S_LowPonytail",
+ "eyebrows": "Eyebrows_M_Natural",
+ "eyelashes": "Eyelashes_L_SlightCurl",
+ "hair_color": {
+  "melanin": 0.66,
+  "redness": 0.28,
+  "whiteness": 0.04
+ }
+}

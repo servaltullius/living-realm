@@ -1,12 +1,16 @@
 """MetaHuman에서 꺼낸 사람을 게임이 읽는 얼굴로 굽는다. numpy와 Pillow가 있어야 한다.
 
     python tools/face/build.py tools/face/hero.json <꺼낸 사람들의 폴더> <둘 폴더> [--hair 30000]
+    python tools/face/build.py tools/face/folk/smith.json .face/folk assets/folk/smith --crowd
+
+--crowd는 마을 사람처럼 조금 떨어져서 보는 얼굴을 가볍게 굽는다. 그림은 한 변을 반으로 줄이고, 머리칼의 수와 한 올의 점을 줄이고, face.bin 대신 줄여 묶은 face.gz를 둔다.
 
 사람 파일(hero.json)에는 섞을 얼굴과 비중(faces), 살결과 눈과 가닥을 가져올 사람(skin, eyes, hair, brows, lashes. 빼면 비중이 가장 큰 얼굴),
 좌우를 맞추는 정도(even), 그림에 맞춘 생김새(form: fit.py가 푼 통계 얼굴 모델의 계수), 평소 표정(rest: 릭의 조종과 세기), 눈 밑의 도톰한 주름을 펴는 정도(bags: 0..1), 화장(makeup: makeup.py의 MAKEUP), 머리 손질(style: style.py의 STYLE), 홍채를 키우는 비(iris)를 적는다.
 꺼낸 사람들의 폴더에는 <이름>/parts가 있다. 둘 폴더에는 얼굴 그물, 표정, 가닥이 든 face.bin과 그 차례를 적은 face.json, 살결 그림이 놓인다. 읽는 쪽은 src/human/likeness.js다.
 자리는 cm로 다루고, 두 눈알의 가운데가 게임의 눈 자리(EYE)에 오도록 키우고 옮긴다."""
 import argparse
+import gzip
 import json
 import os
 from pathlib import Path
@@ -340,6 +344,9 @@ def crowd(places, cell=0.5, fine=4):
     return np.median(grid.ravel()[key], 1)
 
 
+CROWD = {"hair": 14000, "dots": 12, "side": 1024, "beard": 7000}  # --crowd로 구울 때의 머리칼 수, 한 올의 점, 그림 한 변, 수염의 수
+
+
 def groom(folder, info, skin, head, count, size, seed):
     """가닥 묶음 하나. 자료의 길은 parts 폴더에서 센다. (가닥마다 점 자리, 남긴 만큼 굵게 한 폭 cm, 뿌리에서 끝까지의 굵기)"""
     counts, points, radius = read_strands(folder / info["strands"])
@@ -434,7 +441,10 @@ def main():
     ask.add_argument("out", type=Path)
     ask.add_argument("--hair", type=int, default=30000, help="남길 머리카락의 수")
     ask.add_argument("--rig", default=RIG)
+    ask.add_argument("--crowd", action="store_true", help="마을 사람용으로 가볍게 굽는다")
     o = ask.parse_args()
+    if o.crowd:
+        o.hair = min(o.hair, CROWD["hair"])
     who = read_person(o.person)
     source = lambda what: o.people / who.get(what, max(who["faces"], key=who["faces"].get)) / "parts"  # noqa: E731
     rig, words = Rig(o.rig), ("head", "cartilage", "teeth", "eyeLeft", "eyeRight")
@@ -538,7 +548,8 @@ def main():
         store.put(f"{key}.p", snorm(places, 80), "<i2")
         store.put(f"{key}.info", np.c_[wide / 100, np.clip(buried, 0, 1)], "<f4")
 
-    for kind, count, dots in (("Hair", None, 24), ("Eyebrows", 4000, 6), ("Eyelashes", 4000, 7)):
+    grown_from = json.loads((source("hair") / "parts.json").read_text(encoding="utf-8"))["grooms"]
+    for kind, count, dots in (("Hair", None, CROWD["dots"] if o.crowd else 24), ("Eyebrows", 4000, 6), ("Eyelashes", 4000, 7)):
         print(kind)
         key = {"Hair": "hair", "Eyebrows": "brows", "Eyelashes": "lashes"}[kind]
         info = json.loads((source(key) / "parts.json").read_text(encoding="utf-8"))["grooms"][kind]
@@ -566,20 +577,31 @@ def main():
         else:
             places, fine, bare = restyle(places, who.get("style", {})), np.ones(len(places)), 0
         # 이마의 잔머리와 가르마, 흘러내린 올은 한 올씩 보이므로 솎지 않고 따로 둔다. 나머지는 솎은 만큼 굵게 한다
-        loose = crowd(places) < SPARSE * len(places) / 105000
+        loose = np.zeros(len(places), bool) if o.crowd else crowd(places) < SPARSE * len(places) / 105000
         thick = np.where(~loose)[0][: o.hair]
         spare = (~loose).sum() / len(thick)
         kept = places[thick]
-        above = np.concatenate([kept.reshape(-1, 3), cover(head["points"], part["head"].triangles)])  # 살을 빼면 이마 선의 올은 얼굴 쪽이 뚫린 것으로 세어 환해진다
+        # 턱수염과 콧수염. 난 살을 따라 움직인다
+        bristles = [groom(source("hair"), grown_from[k], skin, part["head"], CROWD["beard"], 8, 11) for k in ("Beard", "Mustache") if k in grown_from]
+        whiskers = np.concatenate([np.zeros((0, 8, 3)), *(b[0] for b in bristles)])
+        above = np.concatenate([kept.reshape(-1, 3), whiskers.reshape(-1, 3), cover(head["points"], part["head"].triangles)])  # 살을 빼면 이마 선의 올은 얼굴 쪽이 뚫린 것으로 세어 환해진다
         buried = lambda p: np.round(np.clip(1 - seen(p.reshape(-1, 3), above, globe(48), cell=0.35, slack=0.35).mean(1) * 2, 0, 1) * 255)  # noqa: E731  긴 올은 정수리에서는 겉에, 등에서는 속에 있으므로 점마다 잰다
         print(f"  성긴 올 {loose.sum()}개, 빽빽한 올은 {(~loose).sum()}개 가운데 {len(thick)}개")
-        keep("hair", kept, wide[thick], spare, info["color"], np.zeros(len(kept)))
+        keep("hair", kept, wide[thick] * (np.sqrt(spare) if o.crowd else 1), spare, info["color"], np.zeros(len(kept)))
         store.put("hair.shade", buried(kept), "u1")
-        keep("wisps", places[loose], wide[loose], 1, info["color"], np.zeros(loose.sum()))
-        store.put("wisps.shade", buried(places[loose]), "u1")  # 재지 않으면 이마 선의 잔머리만 환해 흰 띠를 두른 듯하다
+        if bristles:
+            pick = np.random.default_rng(5).permutation(len(whiskers))[: CROWD["beard"]]
+            broad = np.concatenate([b[1] * np.sqrt(b[2]) for b in bristles]) * np.sqrt(len(whiskers) / len(pick))
+            keep("beard", whiskers[pick], broad[pick], 1, info["color"], np.zeros(len(pick)))
+            store.put("beard.shade", buried(whiskers[pick]), "u1")
+            store.put("beard.root", nearest(points, whiskers[pick][:, 0], 1)[0][:, 0], "<u4")
+        if loose.any():
+            keep("wisps", places[loose], wide[loose], 1, info["color"], np.zeros(loose.sum()))
+            store.put("wisps.shade", buried(places[loose]), "u1")  # 재지 않으면 이마 선의 잔머리만 환해 흰 띠를 두른 듯하다
         for key, pick in (("hair", thick), ("wisps", loose)):
-            store.put(f"{key}.fine", np.round(fine[pick] * 255), "u1")
-        scalp = cover_scalp(head["uv"][nearest(head["points"], places[:, 0], 1)[0][:, 0]], np.ones(len(places)) - bare, 0.3 if who.get("style", {}).get("bun") else 0.55)
+            if key in grooms:
+                store.put(f"{key}.fine", np.round(fine[pick] * 255), "u1")
+        scalp = cover_scalp(head["uv"][nearest(head["points"], places[:, 0], 1)[0][:, 0]], np.ones(len(places)) - bare, 0.2 if o.crowd else 0.3 if who.get("style", {}).get("bun") else 0.55)  # 올을 많이 솎은 주민은 두피가 더 비치므로 성긴 데까지 칠한다
 
     face = lambda what: picture(source("skin") / "maps" / f"Face_head_shader_shader_{what}.png")  # noqa: E731
     color, bump, rough, spec = face("basecolor"), face("normal"), face("roughness"), face("specular")
@@ -602,8 +624,11 @@ def main():
         scalp = scalp * allow
         color = encoded(linear(color) * (1 - shade[..., None] * ROOTS))
     print(f"칠해지지 않아 메운 자리 {hole.mean() * 100:.1f}%, 얼굴과 목의 색 차이 {before:.2f} → {after:.2f}")
-    Image.fromarray(np.dstack([color, 255 - np.round(0.84 * scalp * 255).astype(np.uint8)])).save(o.out / "skin.webp", quality=94, method=6, exact=True)
-    Image.fromarray(np.dstack([bump[..., 0], bump[..., 1], rough[..., 0], np.maximum(spec[..., 0], 1)])).save(o.out / "detail.webp", lossless=True, exact=True, method=4)
+    tint, relief = (Image.fromarray(np.dstack(a)) for a in ([color, 255 - np.round(0.84 * scalp * 255).astype(np.uint8)], [bump[..., 0], bump[..., 1], rough[..., 0], np.maximum(spec[..., 0], 1)]))
+    if o.crowd:
+        tint, relief = (a.resize((CROWD["side"],) * 2, Image.BOX) for a in (tint, relief))
+    tint.save(o.out / "skin.webp", quality=94, method=6, exact=True)
+    relief.save(o.out / "detail.webp", **(dict(quality=92, alpha_quality=80, method=6) if o.crowd else dict(lossless=True, method=4)), exact=True)
     for name, slot, owner in (("eye", "eyeLeft", "eyes"), ("teeth", "teeth", "skin")):
         image = picture(source(owner) / "maps" / f"Face_{slot}_shader_shader_basecolor.png")
         Image.fromarray(tint_eye(image, who.get("makeup", {})) if name == "eye" else image).save(o.out / f"{name}.webp", quality=94, method=6)
@@ -614,8 +639,11 @@ def main():
     for name, where in (("cheek", cheek), ("neck", neck)):
         at = np.clip(head["uv"][where] * color.shape[0], 0, color.shape[0] - 1).astype(int)
         tone[name] = np.median(linear(color[at[:, 1], at[:, 0]]), 0).round(4).tolist()
-    (o.out / "face.bin").write_bytes(store.blob)
-    (o.out / "face.json").write_text(json.dumps({"expressions": list(EXPRESSIONS), "reach": reach, "eyes": [{"at": ((c + HEAD_AT) / 100).round(6).tolist(), "radius": round(r / 100, 6), "iris": round(IRIS * who.get("iris", 1), 4), "upper": lids[b][0], "lower": lids[b][1]} for (c, r), b in zip(eyes, ("blinkL", "blinkR"))], "gaze": {**turn, "level": round(float(np.radians(who.get("level", 0))), 4)}, "tone": tone, "grooms": grooms, **({"tied": bun.TIED} if who.get("style", {}).get("bun") else {}), "arrays": store.index}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if o.crowd:
+        (o.out / "face.gz").write_bytes(gzip.compress(bytes(store.blob), 9, mtime=0))
+    else:
+        (o.out / "face.bin").write_bytes(store.blob)
+    (o.out / "face.json").write_text(json.dumps({**({"packed": len(gzip.compress(bytes(store.blob), 9, mtime=0))} if o.crowd else {}), "expressions": list(EXPRESSIONS), "reach": reach, "eyes": [{"at": ((c + HEAD_AT) / 100).round(6).tolist(), "radius": round(r / 100, 6), "iris": round(IRIS * who.get("iris", 1), 4), "upper": lids[b][0], "lower": lids[b][1]} for (c, r), b in zip(eyes, ("blinkL", "blinkR"))], "gaze": {**turn, "level": round(float(np.radians(who.get("level", 0))), 4)}, "tone": tone, "grooms": grooms, **({"tied": bun.TIED} if who.get("style", {}).get("bun") else {}), "arrays": store.index}, ensure_ascii=False, indent=1), encoding="utf-8")
     print("살색", tone, "크기", {f.name: f"{f.stat().st_size / 1e6:.1f}MB" for f in sorted(o.out.iterdir())})
 
 

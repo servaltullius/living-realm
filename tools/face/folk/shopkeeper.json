@@ -1,0 +1,24 @@
+{
+ "faces": {
+  "VillageShopkeeper": 1
+ },
+ "even": 0.25,
+ "rest": {
+  "mouthCornerPullL": 0.16,
+  "mouthCornerPullR": 0.16,
+  "eyeCheekRaiseL": 0.08,
+  "eyeCheekRaiseR": 0.08
+ },
+ "makeup": {
+  "lid": 0.12,
+  "rim": 0.5,
+  "gloss": 0.2,
+  "blush": 0.3,
+  "tone": [
+   0.53,
+   0.342,
+   0.252
+  ],
+  "bareLids": 0.7
+ }
+}

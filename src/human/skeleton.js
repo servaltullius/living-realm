@@ -176,16 +176,16 @@ export class Pose {
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const SPINE_Y = [[B.hips, 0.965], [B.spine, 1.065], [B.chest, 1.205]];
 
-/** 점 p(쉬는 자세, 미터)의 뼈 비중. part는 extract.js의 PART 번호다. 비중이 큰 넷만 남긴다. */
-export function skinWeights(p, part, attr) {
+/** 점 p(쉬는 자세, 미터)의 뼈 비중. part는 extract.js의 PART 번호다. 비중이 큰 넷만 남긴다. hung이 거짓이면 허리에 찬 것이 없어 허리띠가 몸통만 따른다. */
+export function skinWeights(p, part, attr, hung = true) {
   const w = new Map();
   const put = (b, v) => { if (v > 1e-4) w.set(b, (w.get(b) ?? 0) + v); };
   const L = p[0] >= 0, k = L ? 'L' : 'R';
   const s = [Math.abs(p[0]), p[1], p[2]];
-  if (part === 4 && s[1] < 1.10 && s[1] > 0.74) { const name = L ? 'sheath' : 'pouch', hung = ss(0.9, 0.3, toHung(name, p.map((v) => v * 100))); if (hung > 0) { put(B[name], hung); if (hung < 1) put(B.hips, 1 - hung); return [...w.entries()]; } }
+  if (part === 4 && hung && s[1] < 1.10 && s[1] > 0.74) { const name = L ? 'sheath' : 'pouch', on = ss(0.9, 0.3, toHung(name, p.map((v) => v * 100))); if (on > 0) { put(B[name], on); if (on < 1) put(B.hips, 1 - on); return [...w.entries()]; } }
   if (part === 0) headWeights(p, s, k, put, attr);
   else if (part === 1 || part === 8) handWeights(s, k, put);
-  else if (part === 7) put(B.head, 1);
+  else if (part === 7 || part === 12) put(B.head, 1);
   else if (part === 3 || part === 5 || (part >= 9 && s[1] < 1.02 && s[0] < 0.25)) legWeights(p, s, k, put); // 맨몸과 속옷(9~11)은 허리 밑의 다리만 다리뼈를 따른다
   else upperWeights(p, s, k, put, part);
   let list = [...w.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);

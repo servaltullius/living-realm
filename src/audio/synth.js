@@ -429,6 +429,35 @@ function door(r) {
   const shut = 1.55 + r.range(-0.1, 0.12), wood = plank(r, false).data[0]; add(wood, shut, 1.7); const slam = make(rate, 0.3); weight(slam, rate, r, 0.7, 96, false, 1.5); add(slam, shut, 1); iron(shut + 0.010, 0.3); iron(shut + r.range(0.06, 0.10), 0.24); return shot(out, rate, -16, 40, 0.1);
 }
 
+/** 문 두드림 세 번. 손마디는 말랑해서 높은 소리가 적고, 두꺼운 문짝이 낮게 울린다. */
+function knock(r) {
+  const rate = FULL, out = make(rate, 1.1), gap = r.range(0.17, 0.22); let t = 0.004;
+  for (const a of [0.8, 0.72, 1]) {
+    for (const [hz, fall, g] of [[132, 0.030, 0.7], [208, 0.026, 1], [297, 0.021, 0.85], [431, 0.016, 0.6], [640, 0.010, 0.4], [980, 0.006, 0.22]]) ring(out, rate, t + r.range(0, 0.0008), hz * r.range(0.985, 1.015), fall * r.range(0.85, 1.15), a * g * r.range(0.8, 1.15) * 0.5, 0.25);
+    crisp(out, rate, r, [[t, 0.9 * a, 0.0025, 14], [t + 0.004, 0.3 * a, 0.006, 8]], [[900, 0.8, 1], [1900, 0.9, 0.5]]); t += gap * r.range(0.94, 1.06);
+  }
+  return shot(out, rate, -19, 60, 0.1);
+}
+
+// ── 우물 ──────────────────────────────────────────────────────────────
+/** 우물 안의 울림. 돌벽 사이를 오가며 낮게 남는다. */
+const shaft = (x, rate) => room(x, rate, { size: 1.1, time: 0.9, bright: 1900, wet: 0.45 });
+/** 두레박이 물에 떨어지고, 물을 안은 채 줄에 감겨 올라온다. */
+function winch(r) {
+  const rate = AIR, down = make(rate, 2.7), splash = new Filter(rate, 900, 0.6), at = 0.42;
+  for (let i = Math.round(at * rate); i < down.length; i++) { const t = i / rate - at; splash.run(r.next() * 2 - 1); down[i] = splash.band * Math.min(1, t / 0.008) * Math.exp(-t / 0.10) * 0.55; if (t > 0.9) break; }
+  for (let k = 0; k < 46; k++) bubble(down, rate, r, at + 0.02 + 0.75 * r.next() ** 1.8, pick(r, [2.5, 13]), 0.22 * r.next() ** 1.7); for (let k = 0; k < 26; k++) bubble(down, rate, r, 1.0 + 1.5 * r.next(), pick(r, [1.6, 5]), 0.10 * r.next() ** 2); // 올라오며 흘린 물이 우물로 떨어진다
+  const out = shaft(down, rate), low = r.range(17, 23), turn = sway(r, 7), rope = stick(r, rate, 1.75, (u) => low * (0.8 + 0.6 * turn(u)), [[r.range(330, 430), 6, 1], [r.range(760, 980), 7, 0.6], [r.range(1500, 1900), 6, 0.25]], 0.35, (u) => (0.55 + 0.45 * turn(u * 0.8 + 0.3)) * smoothstep(0, 0.08, u) * smoothstep(1, 0.9, u)), j = Math.round(0.85 * rate); for (let i = 0; i < rope.length && j + i < out.length; i++) out[j + i] += rope[i] * 0.55;
+  return shot(out, rate, -22, 70, 0.15);
+}
+/** 두레박의 물을 물통에 붓는다. 차오를수록 통 속의 빈 곳이 줄어 울림이 높아진다. */
+function pour(r) {
+  const rate = AIR, long = 1.7, out = make(rate, long + 0.45), wash = new Filter(rate, 700, 0.7), hollow = new Filter(rate, 300, 5), flutter = sway(r, 34), flow = (t) => smoothstep(0, 0.12, t) * smoothstep(long, long - 0.45, t);
+  for (let i = 0; i < out.length; i++) { const t = i / rate, f = flow(t); if ((i & 63) === 0) { hollow.set(270 + 330 * (t / long) ** 1.4); wash.set(620 + 500 * (t / long)); } const x = (r.next() * 2 - 1) * f * (0.55 + 0.6 * flutter(t / long)); wash.run(x); hollow.run(x); out[i] = wash.band * 0.20 + hollow.band * 0.34; }
+  for (let k = 0; k < 330; k++) { const t = r.next() * long; bubble(out, rate, r, t, pick(r, [1.5, 9]), 0.17 * flow(t) * r.next() ** 2); } for (let k = 0; k < 7; k++) bubble(out, rate, r, long - 0.15 + 0.5 * r.next(), pick(r, [2.2, 5]), 0.12 * r.range(0.3, 1)); // 끝에 몇 방울이 떨어진다
+  return shot(out, rate, -21, 90, 0.08);
+}
+
 // ── 여관의 가락 ───────────────────────────────────────────────────────
 // [음, 여덟분음표 수]. 0은 쉼표다. 화음은 마디마다 하나다. 이 마을을 위해 새로 지은 곡이다.
 const TUNES = [
@@ -498,7 +527,7 @@ export const recipes = (pluck, notes) => ({
   gusts: [gusts], leaves: [(r) => leaves(r, { seconds: 14, dry: 150, hiss: 0.8, tufts: [6, 0.62], hz: [600, 1700], loud: -20 })], dry: [(r) => leaves(r, { seconds: 11, dry: 330, hiss: 0.075, tufts: [11, 0.165], hz: [1500, 3400], loud: -22 })], skitter: many(7, skitter),
   valley: [(r) => space(r, { seconds: 2.4, time: 2.0, bright: 2200, build: 0.09 })],
   shore: [shore], fire: [fire], cricket: many(4, cricket), chorus: [chorus],
-  crowd: [crowd], clink: many(7, clink), laugh: many(4, guffaw), man: many(7, (r) => talk(r, false)), woman: many(7, (r) => talk(r, true)), door: many(3, door),
+  crowd: [crowd], clink: many(7, clink), laugh: many(4, guffaw), man: many(7, (r) => talk(r, false)), woman: many(7, (r) => talk(r, true)), door: many(3, door), knock: many(3, knock), winch: many(2, winch), pour: many(2, pour),
   hammer: many(6, anvil), hoe: many(5, hoe), broom: many(7, sweep),
   robin: many(6, robin), blackbird: many(3, blackbird), crow: many(5, crow), owl: many(3, owl), dog: many(4, dog), bell: [bell],
   string: notes.map((n) => (r) => ({ rate: STRING, data: [pluck(r, midi(n), { rate: STRING, seconds: clamp(3.4 * (147 / midi(n)) ** 0.35, 2.2, 3.4) })] })),

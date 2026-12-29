@@ -1,7 +1,7 @@
 // 그림에서 읽은 눈알. 볼록한 각막 아래로 꺾여 보이는 홍채, 핏줄이 비치는 흰자, 눈꺼풀의 그늘과 젖은 반짝임.
 //!include lit
 @group(1) @binding(0) var<storage, read> bones: array<mat3x4f>;
-struct Skin { tone: vec4f, look: vec4f, beard: vec4f, eye: vec4f }; // eye: 홍채의 밝기 배율, 동공 반지름(cm)
+struct Skin { tone: vec4f, look: vec4f, eye: vec4f }; // eye: 홍채의 밝기 배율, 동공 반지름(cm)
 @group(1) @binding(1) var<uniform> sk: Skin;
 @group(1) @binding(2) var<storage, read> mood: array<f32>;
 struct Lids { up: array<vec4f, 2>, low: array<vec4f, 2> }; // 왼 눈, 오른 눈의 위아래 눈꺼풀이 눈동자의 LID cm 오른쪽, 바로 앞, LID cm 왼쪽에서 놓인 높이(cm)와 홍채의 반지름(cm)

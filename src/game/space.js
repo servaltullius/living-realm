@@ -48,11 +48,11 @@ export class Space {
     return [x, z];
   }
 
-  /** from에서 dir(단위)로 length만큼 뻗을 때, 반지름 r인 카메라가 막히지 않고 갈 수 있는 거리. 울타리와 가는 기둥은 지나친다. */
-  reach(from, dir, length, r = 0.22) {
+  /** from에서 dir(단위)로 length만큼 뻗을 때, 반지름 r인 카메라가 막히지 않고 갈 수 있는 거리. 울타리와 가는 기둥은 지나친다. fine이면 그것까지 센다. */
+  reach(from, dir, length, r = 0.22, fine = false) {
     let best = length; const mx = from[0] + dir[0] * length * 0.5, mz = from[2] + dir[2] * length * 0.5;
     for (const s of this.solids) {
-      if (s.thin || Math.hypot(s.x - mx, s.z - mz) > s.reach + length * 0.5 + 1) continue; const ox = from[0] - s.x, oz = from[2] - s.z;
+      if ((s.thin && !fine) || Math.hypot(s.x - mx, s.z - mz) > s.reach + length * 0.5 + 1) continue; const ox = from[0] - s.x, oz = from[2] - s.z;
       if (s.box) best = strike([ox * s.c - oz * s.n, from[1] - s.top + DEEP, ox * s.n + oz * s.c], [dir[0] * s.c - dir[2] * s.n, dir[1], dir[0] * s.n + dir[2] * s.c], [s.hx, DEEP, s.hz], r, best);
       else { const gap = Math.hypot(ox, oz) - s.r; if (gap <= 0) continue; const w = room(r, gap), R = s.r + w; const A = dir[0] ** 2 + dir[2] ** 2, B = ox * dir[0] + oz * dir[2], C = ox * ox + oz * oz - R * R; if (A < 1e-6) continue; const D = B * B - A * C; if (D < 0) continue; const t = (-B - Math.sqrt(D)) / A; if (t > 0 && t < best && from[1] + dir[1] * t < s.top + w) best = t; }
     }

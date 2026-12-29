@@ -1,0 +1,19 @@
+{
+ "name": "VillageShopkeeper",
+ "faces": {
+  "Sunita": 0.45,
+  "Vivian": 0.35,
+  "Celeste": 0.2
+ },
+ "contrast": 1.35,
+ "skin_from": "Vivian",
+ "eyes_from": "Sunita",
+ "hair": "Hair_S_UpdoBuns",
+ "eyebrows": "Eyebrows_M_SlightArch",
+ "eyelashes": "Eyelashes_L_Curl",
+ "hair_color": {
+  "melanin": 0.88,
+  "redness": 0.12,
+  "whiteness": 0.0
+ }
+}

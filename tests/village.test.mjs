@@ -1,80 +1,11 @@
 // 주민의 저녁을 실제 마을(집, 물건, 나무)에서 빠르게 돌려 본다.
 //   node --test tests/village.test.mjs
-// 그래픽 카드 없이 돈다. 건물과 물건을 짓는 함수에는 아무 일도 하지 않는 가짜 카드를 준다.
-import { test, before } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBuildings } from '../src/world/buildings.js';
-import { buildProps } from '../src/world/props.js';
-import { buildTrees } from '../src/world/trees.js';
-import { heightAt } from '../src/world/terrain.js';
 import { SIGHTS } from '../src/world/layout.js';
-import { Space } from '../src/game/space.js';
-import { bounds } from '../src/game/bounds.js';
 import { Player } from '../src/game/player.js';
-import { Village } from '../src/sim/village.js';
 import { Wanderer, planPath } from '../src/sim/paths.js';
-
-const BODY = 0.32, FPS = 30, LOW = 0.9; // 사람의 반지름, 1초의 프레임 수, 앉을 때 몸이 닿아도 되는 가구의 높이(m)
-const ACTIONS = new Set(['walk', 'stand', 'talk', 'sit', 'work', 'inside']), CARRY = new Set([null, 'basket', 'axe', 'hoe', 'bucket', 'fish']);
-const hypot = Math.hypot, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), SOMEWHERE = { pos: [400, 400], yaw: 0, speed: 0 };
-
-let town, seats, walls, space;
-before(async () => {
-  const fake = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : fake), apply: () => fake, construct: () => fake, set: () => true });
-  const world = { gpu: fake, renderer: fake, materials: { table: fake }, identity: fake }, scene = { drawables: new Set(), lights: [] };
-  town = buildBuildings(world, scene, heightAt); const props = buildProps(world, scene, heightAt), trees = await buildTrees(world, scene, heightAt); seats = props.seats; walls = [...town.colliders, ...props.colliders, ...trees.colliders]; space = new Space({ heightAt, open: bounds }).add(walls);
-});
-const village = (seed = 7) => new Village({ doors: town.doors, seats, colliders: space.solids, seed });
-
-/** 몸 가운데에서 막힌 곳의 겉까지. paths.js의 셈을 쓰지 않고 따로 잰다. */
-function gap(s, x, z) {
-  const dx = x - s.at[0], dz = z - s.at[1]; if (!s.half) return hypot(dx, dz) - s.r; const c = Math.cos(s.yaw), n = Math.sin(s.yaw), u = Math.abs(dx * c - dz * n) - s.half[0], v = Math.abs(dx * n + dz * c) - s.half[1];
-  return u < 0 && v < 0 ? Math.max(u, v) : hypot(Math.max(0, u), Math.max(0, v));
-}
-/** 어느 건물이나 물건에 파묻혔나. 문턱을 넘는 사람과 의자에 앉는 사람은 그 문과 그 의자에 닿아도 된다. */
-function buried([x, z]) {
-  for (const s of walls) {
-    if (gap(s, x, z) > BODY - 0.004) continue;
-    if (Object.values(town.doors).some((d) => hypot(d.pos[0] - x, d.pos[2] - z) < 0.6)) continue; if ((s.height ?? 9) < LOW && seats.some((q) => hypot(q.pos[0] - x, q.pos[2] - z) < 1.1)) continue; return s;
-  }
-  return null;
-}
-
-/** 마을을 seconds초 돌리며 어긋난 것을 모은다. counts의 brush는 걷다가 남에게 몸이 스친 시간(초), longest는 걷는다면서 나아가지 못한 가장 긴 시간(초)이다. hero(dt, 주민들)는 주인공을 움직이고 { pos, yaw, speed }를 돌려준다. */
-function watch(people, step, seconds, hero = () => SOMEWHERE) {
-  const faults = [], seen = people.map(() => null), counts = { inn: 0, sit: 0, talk: 0, home: 0, brush: 0, longest: 0 }, crowd = []; let time = 0; const fault = (kind, r, more = '') => faults.push({ kind, time: +time.toFixed(2), who: r.id, at: r.pos.map((v) => +v.toFixed(2)), more });
-  const middle = (r) => (r.action === 'sit' ? [r.seat.pos[0], r.seat.pos[2]] : r.pos), inn = town.doors.inn.pos;
-  for (let n = 0; n < seconds * FPS; n++) {
-    const dt = 1 / FPS, me = hero(dt, people); step(dt, me); time += dt; crowd.push(people.filter((r) => r.visible).length);
-    people.forEach((r, i) => {
-      const p = seen[i] ?? { ...r, pos: [...r.pos], still: 0, alone: 0, mark: [...r.pos] };
-      if (!ACTIONS.has(r.action) || !CARRY.has(r.carry) || !(r.gesture >= 0 && r.gesture <= 1) || ![...r.pos, r.yaw, r.speed, r.turn, ...(r.lookAt ?? [])].every(Number.isFinite) || (r.action === 'sit') !== !!r.seat || (r.action === 'inside') === r.visible) fault('값', r, r.action);
-      if (r.visible) {
-        if (n % 3 === 0 && buried(r.pos)) fault('파묻힘', r);
-        for (const o of people) if (o !== r && o.visible && o.id > r.id) { const a = middle(r), b = middle(o), d = hypot(a[0] - b[0], a[1] - b[1]); if (d < 2 * BODY - 0.004) fault('겹침', r, `${o.id} ${d.toFixed(2)}`); if (d < 2 * BODY + 0.03 && Math.max(r.speed, o.speed) > 0.3) counts.brush += dt; }
-        if (r.speed > 1.46) fault('너무 빠름', r, r.speed.toFixed(2));
-      }
-      if (r.visible && p.visible) {
-        if (hypot(r.pos[0] - p.pos[0], r.pos[1] - p.pos[1]) > 1.6 * dt) fault('순간이동', r, p.pos.map((v) => v.toFixed(2)).join()); if (Math.abs(wrap(r.yaw - p.yaw)) > 3.1 * dt) fault('휙 돌기', r); if (r.carry !== p.carry) fault('물건이 바뀜', r, `${p.carry} → ${r.carry}`);
-      }
-      if (r.visible && !p.visible && seen[i] && !Object.values(town.doors).some((d) => hypot(d.pos[0] - r.pos[0], d.pos[2] - r.pos[1]) < 0.6)) fault('허공에서 나타남', r);
-      // 곁에 마주 선 사람 없이 이야기하는 시간. 끝나는 때는 둘이 조금 다르다
-      if (r.action === 'talk' && !people.some((o) => o !== r && o.action === 'talk' && hypot(o.pos[0] - r.pos[0], o.pos[1] - r.pos[1]) < 1.75)) { if ((p.alone += dt) > 0.3) { fault('혼잣말', r); p.alone = 0; } } else p.alone = 0;
-      // 걷는다면서 반 걸음도 나아가지 못한 시간
-      if (r.action !== 'walk' || hypot(r.pos[0] - p.mark[0], r.pos[1] - p.mark[1]) > 0.4) { p.still = 0; p.mark = [...r.pos]; } else if ((p.still += dt) > 30) { fault('버벅거림', r); p.still = 0; } counts.longest = Math.max(counts.longest, p.still);
-      if (r.action !== p.action) { if (r.action === 'sit') counts.sit++; if (r.action === 'talk') counts.talk++; if (r.action === 'inside') hypot(r.pos[0] - inn[0], r.pos[1] - inn[2]) < 0.6 ? counts.inn++ : counts.home++; }
-      seen[i] = { visible: r.visible, action: r.action, yaw: r.yaw, carry: r.carry, pos: [...r.pos], still: p.still, alone: p.alone, mark: p.mark };
-    });
-  }
-  return { faults, counts, crowd };
-}
-const summary = (faults) => JSON.stringify(faults.slice(0, 6));
-
-/** 게임의 Player를 그대로 쓰는 주인공. 스스로 마을을 거닌다. */
-function wanderingHero(at = [2.2, -50]) {
-  const motion = { s: { sit: { x: 0 } }, place() {}, update(dt, c) { this.s.sit.x += ((c.sit ? 1 : 0) - this.s.sit.x) * Math.min(1, dt * 3); } }, player = new Player({ person: {}, motion, space, guide: new Wanderer(5, space.solids), sights: SIGHTS, at, yaw: 0 }), idle = { move: [0, 0], pressed: new Set(), run: false };
-  const hero = (dt, people) => { player.update(dt, idle, 0, people.filter((r) => r.visible).map((r) => ({ x: r.pos[0], z: r.pos[1], r: 0.3, head: [r.pos[0], 1.5, r.pos[1]] }))); if (player.seat) hero.sat = true; hero.places.add(player.goal?.path.at(-1).map(Math.round).join()); return { pos: [player.pos[0], player.pos[2]], yaw: player.yaw, speed: player.speed }; }; hero.places = new Set(); return hero;
-}
+import { BODY, FPS, SOMEWHERE, buried, gap, hypot, seats, space, summary, town, village, walls, wanderingHero, watch, wrap } from './town.mjs';
 
 test('주인공이 거니는 20분 동안 아무도 부딪히거나 끊기거나 갇히지 않는다', () => {
   const v = village(), hero = wanderingHero(), { faults, counts, crowd } = watch(v.residents, (dt, me) => v.update(dt, me), 1200, hero);
@@ -173,4 +104,15 @@ test('물가와 마을 끝을 따라 걸어도 몸이 튀지 않는다', () => {
 test('직접 움직이면 맡아 둔 의자를 바로 돌려준다', () => {
   const people = village(), { net } = people, held = () => net.seats.filter((s) => s.by instanceof Wanderer).length; let sat = false;
   const { player } = steer([-5, 36], (t, p) => (sat ? 0 : ((sat = !!p.goal?.seat), null)), 200); assert.ok(sat, '의자로 가는 일이 없었다'); assert.equal(player.goal, null); assert.equal(held(), 0);
+});
+
+test('벽을 따라 걸어와도 문틀에 몸이 스치지 않고 들어간다', () => { // 주인공이 문 앞에 서 있으면 벽에 붙어 걸어온 사람이, 돌아서는 동안 밀려가 여관의 벽을 30cm 파고든 적이 있다
+  const beside = ([x, , z], yaw, side, front) => [x + Math.cos(yaw) * side + Math.sin(yaw) * front, z - Math.sin(yaw) * side + Math.cos(yaw) * front]; let runs = 0, entered = 0;
+  for (const [id, { pos, yaw }] of Object.entries(town.doors)) for (const from of [-3.5, 3.5]) for (const spot of [[-0.35, 1.4], [0, 1.4], null]) {
+    const v = village(1), m = v.mind('woodcutter'), start = beside(pos, yaw, from, 1.2); if (v.net.clearance(...start) < 0.4) continue; runs++;
+    for (const o of v.minds) { o.script = (function* () { for (;;) yield; })(); if (o !== m) { o.body.visible = false; o.inside = 'inn'; } } for (const d of Object.values(v.doors)) d.by = null;
+    Object.assign(m, { inside: null, talk: null, call: null, stepping: false }); Object.assign(m.body, { pos: start, yaw: yaw - (Math.sign(from) * Math.PI) / 2, visible: true, seat: null, speed: 1.3 }); let done = false; m.script = (function* () { while (!(yield* m.enter(id, 0))); done = true; for (;;) yield; })(); m.script.next();
+    const hero = spot ? { pos: beside(pos, yaw, ...spot), yaw: yaw + Math.PI, speed: 0 } : SOMEWHERE; for (let t = 0; t < 25 && !done; t += 1 / FPS) { v.update(1 / FPS, hero); assert.ok(!m.body.visible || !buried(m.body.pos), `${id}: ${from}m 옆에서 와서 ${t.toFixed(1)}초에 벽에 스친다`); } if (done) entered++; else assert.ok(spot, `${id}: 아무도 막지 않는데 들어가지 못했다`);
+  }
+  assert.ok(runs > 50 && entered > runs * 0.85, `${runs}번 가운데 ${entered}번 들어갔다`);
 });

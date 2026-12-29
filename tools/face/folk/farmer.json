@@ -1,0 +1,20 @@
+{
+ "faces": {
+  "VillageFarmer": 1
+ },
+ "even": 0.25,
+ "rest": {
+  "mouthCornerPullL": 0.1,
+  "mouthCornerPullR": 0.1,
+  "eyeCheekRaiseL": 0.05,
+  "eyeCheekRaiseR": 0.05
+ },
+ "makeup": {
+  "rim": 0.5,
+  "tone": [
+   0.45,
+   0.282,
+   0.202
+  ]
+ }
+}

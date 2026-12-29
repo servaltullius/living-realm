@@ -1,0 +1,151 @@
+{
+ "packed": 1254655,
+ "meshes": {
+  "shirt": {
+   "low": [
+    -0.368205,
+    0.949448,
+    -0.149035
+   ],
+   "size": [
+    0.736384,
+    0.573926,
+    0.316268
+   ],
+   "points": 29736
+  },
+  "trousers": {
+   "low": [
+    -0.189515,
+    0.26009,
+    -0.140625
+   ],
+   "size": [
+    0.381357,
+    0.724743,
+    0.255477
+   ],
+   "points": 23557
+  },
+  "hands": {
+   "low": [
+    -0.391656,
+    0.70264,
+    -0.033375
+   ],
+   "size": [
+    0.783318,
+    0.294308,
+    0.122749
+   ],
+   "points": 11632
+  }
+ },
+ "arrays": {
+  "shirt.p": {
+   "at": 0,
+   "type": "<u2",
+   "count": 89208
+  },
+  "shirt.n": {
+   "at": 178416,
+   "type": "i1",
+   "count": 118944
+  },
+  "shirt.bone": {
+   "at": 297360,
+   "type": "u1",
+   "count": 118944
+  },
+  "shirt.weight": {
+   "at": 416304,
+   "type": "u1",
+   "count": 118944
+  },
+  "shirt.a": {
+   "at": 535248,
+   "type": "u1",
+   "count": 118944
+  },
+  "shirt.index": {
+   "at": 654192,
+   "type": "<u4",
+   "count": 176850
+  },
+  "trousers.p": {
+   "at": 1361592,
+   "type": "<u2",
+   "count": 70671
+  },
+  "trousers.n": {
+   "at": 1502936,
+   "type": "i1",
+   "count": 94228
+  },
+  "trousers.bone": {
+   "at": 1597164,
+   "type": "u1",
+   "count": 94228
+  },
+  "trousers.weight": {
+   "at": 1691392,
+   "type": "u1",
+   "count": 94228
+  },
+  "trousers.a": {
+   "at": 1785620,
+   "type": "u1",
+   "count": 94228
+  },
+  "trousers.index": {
+   "at": 1879848,
+   "type": "<u4",
+   "count": 140340
+  },
+  "hands.p": {
+   "at": 2441208,
+   "type": "<u2",
+   "count": 34896
+  },
+  "hands.n": {
+   "at": 2511000,
+   "type": "i1",
+   "count": 46528
+  },
+  "hands.bone": {
+   "at": 2557528,
+   "type": "u1",
+   "count": 46528
+  },
+  "hands.weight": {
+   "at": 2604056,
+   "type": "u1",
+   "count": 46528
+  },
+  "hands.a": {
+   "at": 2650584,
+   "type": "u1",
+   "count": 46528
+  },
+  "hands.b": {
+   "at": 2697112,
+   "type": "u1",
+   "count": 46528
+  },
+  "hands.index": {
+   "at": 2743640,
+   "type": "<u4",
+   "count": 64722
+  },
+  "neck.id": {
+   "at": 3002528,
+   "type": "<u4",
+   "count": 2056
+  },
+  "neck.p": {
+   "at": 3010752,
+   "type": "<f4",
+   "count": 6168
+  }
+ }
+}

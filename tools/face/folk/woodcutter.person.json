@@ -1,0 +1,20 @@
+{
+ "name": "VillageWoodcutter",
+ "faces": {
+  "Victor": 0.75,
+  "Orlando": 0.25
+ },
+ "contrast": 1.2,
+ "skin_from": "Victor",
+ "eyes_from": "Victor",
+ "hair": "Hair_S_Messy",
+ "eyebrows": "Eyebrows_M_Full",
+ "eyelashes": "Eyelashes_S_Fine",
+ "beard": "Beard_L_Full",
+ "mustache": "Mustache_L_Full",
+ "hair_color": {
+  "melanin": 0.56,
+  "redness": 0.62,
+  "whiteness": 0.0
+ }
+}

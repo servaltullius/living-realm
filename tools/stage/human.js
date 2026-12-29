@@ -1,5 +1,5 @@
 // 사람을 가까이 보는 무대.
-//   ?show=human&who=HERO&parts=head,hair&grain=1      who: HERO 또는 smith, farmer 같은 주민
+//   ?show=human&who=HERO&parts=head,hair&grain=1      who: HERO 또는 smith, farmer 같은 주민. parts: head, hair와 extract.js의 PART에 있는 부위. 구운 옷을 입은 주민은 shirt, vest, trousers처럼 wear.json에 적힌 이름도 쓴다
 //   &look={"hair":{"tip":[0.1,0.05,0.03]}}               생김새의 일부를 바꿔 본다
 // __lr.does({ carry: 'basket' }) 로 몸짓을 시킨다. 할 수 있는 것은 act.js의 set과 같다.
 // __lr.face({ blinkL: 1, smileL: 0.4 }) 로 구워 둔 얼굴의 표정을 정한다. 이름은 tools/face/build.py에 있다.
@@ -16,7 +16,7 @@ import { Act } from '/src/human/act.js';
 import { Gear } from '/src/human/gear.js';
 import * as LOOKS from '/src/human/looks.js';
 
-export const families = ['static', 'skin', 'eye', 'face', 'gaze', 'hair', 'brow', 'garment', 'cloth', 'plate', 'tabard'];
+export const families = ['static', 'skin', 'face', 'gaze', 'hair', 'brow', 'garment', 'cloth', 'plate', 'tabard'];
 const q = new URLSearchParams(location.search);
 const F = [0, 1.655, 0.04];
 const FACED = { scale: 0.945, headSize: 1.08 }, FACE = new Set(['front', 'quarter', 'side', 'back', 'quarterR', 'ear', 'nose', 'eye', 'mouth', 'bust']); // 얼굴 시점들은 키와 머리가 이 크기인 사람에게 맞춘 것이다. 머리의 자리와 크기가 다르면 그만큼 옮기고 당긴다
@@ -46,7 +46,7 @@ export async function show(world, scene, lr) {
   };
   // 움직임. go(계획, 초)는 그만큼 먼저 움직여 두고, film(이름, 장수, 간격, 각도)은 따라가며 여러 장을 찍는다.
   const motion = (lr.motion = new Motion(p, { seed: 3, ...look.motion })), pos = [0, 0, 0]; let clock = 0, plan = () => ({ v: [0, 0], yaw: 0 }); const flat = () => 0, air = { wind: (x, y, z, o) => { o[0] = 0.5; o[1] = 0; o[2] = -0.4; }, floor: flat };
-  const step = (dt) => { clock += dt; const { v, yaw = 0, ...more } = plan(clock); pos[0] += v[0] * dt; pos[2] += v[1] * dt; motion.update(dt, { pos: [...pos], vel: v, yaw, ground: flat, act: (...a) => act.apply(...a), ...more }); p.update(dt, air); gear?.update(dt, p, gear.side, yaw, gear.blade); };
+  const step = (dt) => { clock += dt; const { v, yaw = 0, ...more } = plan(clock); pos[0] += v[0] * dt; pos[2] += v[1] * dt; motion.update(dt, { pos: [...pos], vel: v, yaw, ground: flat, act: (...a) => act.apply(...a), ...more }); p.update(dt, air, () => { gear?.update(dt, p, gear.side, yaw, gear.blade); return gear?.hangs ? gear : null; }); };
   const act = (lr.act = new Act({ habit: look.habit, side: -1, seed: 3 })); let gear = null; lr.does = (want) => { act.set(want); if (gear) scene.drawables.delete(gear.drawable); gear = null; const kind = want.work ?? want.carry; if (kind) { gear = new Gear(world, kind, 3); gear.side = want.work ? -1 : act.side; gear.blade = want.work ? Math.PI : 0; scene.drawables.add(gear.drawable); } };
   lr.go = (next, seconds = 2) => { plan = typeof next === 'function' ? next : () => ({ v: [0, next], yaw: 0 }); clock = 0; pos.fill(0); motion.place(pos, 0, flat); for (let i = 0; i < seconds * 60; i++) step(1 / 60); };
   lr.film = async (name, view, count = 1, every = 6, warm = 14, w = 720, h = 720) => {

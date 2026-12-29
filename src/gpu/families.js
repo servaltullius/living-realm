@@ -27,7 +27,6 @@ export const FAMILIES = {
   leaf: { shader: 'leaf', vertex: [], bindings: [ro(0, V), ro(1, V), ro(2, V), uni(3, V)], cull: 'none' },
   grass: { shader: 'grass', vertex: [], bindings: [ro(0, V), uni(1, V)], cull: 'none' },
   skin: { shader: 'skin', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1)], sss: true, shadowCull: 'none' },
-  eye: { shader: 'eye', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1)] },
   face: { shader: 'face', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1), ro(2, V), ro(3, V), tex(4), tex(5)], sss: true, shadowCull: 'none' },
   gaze: { shader: 'gaze', vertex: [SKINNED_VERTEX], bindings: [ro(0, V), uni(1), ro(2, V), uni(3, F), tex(4)] },
   hair: { shader: 'hair', vertex: [], bindings: STRAND, cull: 'none', alphaTest: true },

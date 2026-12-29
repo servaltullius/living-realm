@@ -1,0 +1,19 @@
+{
+ "name": "VillageInnkeeper",
+ "faces": {
+  "Bruce": 0.5,
+  "Jorge": 0.5
+ },
+ "contrast": 1.25,
+ "skin_from": "Bruce",
+ "eyes_from": "Jorge",
+ "hair": "Hair_S_SlickBack",
+ "eyebrows": "Eyebrows_M_Full",
+ "eyelashes": "Eyelashes_S_Fine",
+ "mustache": "Mustache_L_Handlebar",
+ "hair_color": {
+  "melanin": 0.72,
+  "redness": 0.22,
+  "whiteness": 0.25
+ }
+}

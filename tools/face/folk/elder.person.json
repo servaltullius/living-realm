@@ -1,0 +1,20 @@
+{
+ "name": "VillageElder",
+ "faces": {
+  "Lorenzo": 0.5,
+  "Walter": 0.5
+ },
+ "contrast": 1.5,
+ "skin_from": "Walter",
+ "eyes_from": "Lorenzo",
+ "hair": "Hair_S_RecedeMessy",
+ "eyebrows": "Eyebrows_L_Scraggly",
+ "eyelashes": "Eyelashes_S_Sparse",
+ "beard": "Beard_L_Full",
+ "mustache": "Mustache_L_Full",
+ "hair_color": {
+  "melanin": 0.4,
+  "redness": 0.0,
+  "whiteness": 0.98
+ }
+}

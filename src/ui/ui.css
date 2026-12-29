@@ -20,15 +20,42 @@ html, body { margin: 0; height: 100%; background: #0b0a09; overflow: hidden; }
 .keys li { display: flex; gap: 0.5em; align-items: baseline; }
 kbd { font: 600 0.86em/1.5 "Malgun Gothic", sans-serif; color: #ffd9a3; }
 
+.world { position: absolute; inset: 0; overflow: hidden; }
+.tag { position: absolute; left: 0; top: 0; display: flex; gap: 0.45em; align-items: baseline; width: max-content; max-width: 21rem; padding: 0.22em 0.75em; border-radius: 6px; background: rgb(16 12 8 / 0.58); font-size: 0.94rem; line-height: 1.5; opacity: 0; transition: opacity 0.22s ease; will-change: transform; }
+.tag.on { opacity: 1; }
+.tag b { color: #f3dcb6; font-weight: 600; white-space: nowrap; }
+.tag.say { max-width: 19rem; display: block; text-align: center; word-break: keep-all; }
+.tag.say b { display: block; font-size: 0.8rem; opacity: 0.85; }
+.tag.goal { background: none; padding: 0; flex-direction: column; align-items: center; gap: 0; font-size: 0.86rem; text-shadow: 0 1px 4px #000, 0 0 10px rgb(0 0 0 / 0.7); }
+.tag.goal::after { content: ""; width: 9px; height: 9px; margin-top: 3px; background: #ffc983; transform: rotate(45deg); box-shadow: 0 0 6px rgb(0 0 0 / 0.8); }
+.talking .tag.act, .talking .hint, .talking .keys { opacity: 0; }
+.todo { position: absolute; left: 1.6rem; top: 1.4rem; margin: 0; padding: 0.5rem 1rem; list-style: none; border-left: 2px solid #e9a858; background: rgb(16 12 8 / 0.46); border-radius: 0 6px 6px 0; font-size: 0.95rem; opacity: 0; transition: opacity 0.5s ease; }
+.todo.on { opacity: 1; }
+.talk { position: absolute; left: 50%; bottom: 3.5vh; width: min(41rem, 90vw); box-sizing: border-box; transform: translate(-50%, 10px); padding: 0.8rem 1.3rem 0.9rem; border-radius: 10px; background: rgb(18 13 9 / 0.80); border: 1px solid rgb(255 236 205 / 0.14); opacity: 0; visibility: hidden; transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s; }
+.talk.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; }
+.talk header { display: flex; align-items: baseline; gap: 0.6rem; }
+.talk h2 { font-size: 1.2rem; color: #f3dcb6; }
+.talk .role { font-size: 0.85rem; color: #b8a88f; }
+.talk .said { margin: 0.35rem 0 0; min-height: 3.1em; font-size: 1.08rem; line-height: 1.55; word-break: keep-all; }
+.talk.mine .said { color: #ffd9a3; }
+.answers { list-style: none; margin: 0.45rem 0 0; padding: 0; display: grid; gap: 0.15rem; min-height: 7.6rem; align-content: start; }
+#ui .answers button { display: flex; align-items: baseline; gap: 0.7em; width: 100%; min-height: 40px; padding: 0.25em 0.8em; text-align: left; background: none; border-color: transparent; }
+#ui .answers button:hover { background: rgb(255 240 215 / 0.09); }
+#ui .answers .at button { background: rgb(233 168 88 / 0.20); border-color: rgb(233 168 88 / 0.65); }
+.talk.mine .answers { visibility: hidden; }
+
 .menu { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(10 8 6 / 0.45); pointer-events: auto; }
 .box { width: min(27rem, 86vw); max-height: 88vh; overflow: auto; display: grid; gap: 1rem; padding: 1.8rem; border-radius: 10px; background: rgb(22 17 12 / 0.92); border: 1px solid rgb(255 236 205 / 0.16); }
 .box h2 { font-size: 1.5rem; color: #f3dcb6; }
 #ui .box .main { background: #c9813a; border-color: transparent; color: #1a1009; font-weight: 700; }
 #ui .box .main:hover { background: #dd9449; }
+#ui .box .trouble { margin: 0; max-width: 20rem; color: #f0c98a; font-size: 0.9rem; line-height: 1.5; }
+#ui .box .quiet { background: none; border-color: transparent; color: #b8a88f; font-size: 0.9rem; }
+#ui .box .warn { color: #ffb08a; border-color: rgb(255 176 138 / 0.5); }
 .box label, .row { display: grid; grid-template-columns: 4rem 1fr; align-items: center; gap: 0.8rem; }
 .box input { width: 100%; min-height: 32px; accent-color: #e0964c; }
 .choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 #ui .choices button { padding: 0.3em 0.8em; min-height: 38px; }
 #ui .choices button[aria-pressed="true"] { background: rgb(233 168 88 / 0.3); border-color: #e9a858; }
 .keys.inside { position: static; transform: none; opacity: 1; display: grid; grid-template-columns: 1fr 1fr; width: auto; padding: 0; background: none; color: #cdbfa9; }
-@media (prefers-reduced-motion: reduce) { .load, .hint, .keys, .bar i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .load, .hint, .keys, .bar i, .tag, .talk, .todo { transition: none; } }

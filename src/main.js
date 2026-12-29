@@ -17,7 +17,7 @@ async function start() {
   if (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) { fail('컴퓨터에서 열어 주세요', new Error('키보드와 마우스로 하는 게임이라 휴대전화와 태블릿에서는 움직일 수 없습니다. 컴퓨터의 최신 Chrome이나 Edge에서 이 주소를 열어 주세요.')); return; }
   const size = () => { const k = window.devicePixelRatio || 1; const w = Math.max(320, Math.round(innerWidth * k)), h = Math.max(200, Math.round(innerHeight * k)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } }; size(); window.addEventListener('resize', size);
   const gpu = await Gpu.create(canvas); gpu.onLost = (info) => { if (info.reason !== 'destroyed') fail('그래픽 카드와 연결이 끊어졌습니다', new Error(info.message || '다시 불러오면 이어서 볼 수 있습니다.')); };
-  const input = new Input(canvas), game = await Game.create(gpu, (p, w) => ui.progress(p, w)); const { renderer } = game; game.tell = (text, seconds) => ui.say(text, seconds);
+  const input = new Input(canvas), game = await Game.create(gpu, (p, w) => ui.progress(p, w)); const { renderer } = game; game.tell = (text, seconds) => ui.say(text, seconds); ui.picked = (n) => game.encounter.choose(n); ui.forget = () => { if (game.keeper.forget()) location.reload(); else ui.say('이 창에서는 기억을 지울 수 없습니다', 5); };
 
   // 화질. 자동이면 그래픽 카드가 한 장을 그리는 시간을 보고 해상도를 한 단계씩 바꾼다
   let level = 0, slow = 0, fast = 0; const quality = () => { level = FIXED[ui.settings.quality] ?? level; renderer.scale = SCALES[level]; }; quality();
@@ -25,17 +25,17 @@ async function start() {
   // 소리. 브라우저는 사용자가 누르기 전에는 소리를 막으므로 처음 누를 때 다시 켠다
   const { noises } = game, listen = async () => { if (broken) return; try { await noises.start(); } catch (e) { console.warn('소리를 켜지 못했습니다', e); input.any = null; ui.say('이 컴퓨터에서는 소리가 나지 않습니다', 5); } }; input.any = listen; noises.setVolume(ui.settings.volume);
   ui.changed = (k) => { if (k === 'quality') quality(); else if (k === 'volume') noises.setVolume(ui.settings.volume); };
-  const pause = () => { if (broken) return; input.paused = canvas.inert = true; input.release(); noises.pause(true); game.rest(); ui.pause(); }; halt = () => { input.paused = canvas.inert = true; input.release(); noises.end(); }; // 멈춘 동안 키보드의 초점은 메뉴 안에 머문다
+  const pause = () => { if (broken) return; input.paused = canvas.inert = true; input.release(); noises.pause(true); game.rest(); game.save(); ui.pause(game.keeper.trouble); }; halt = () => { input.paused = canvas.inert = true; input.release(); noises.end(); }; // 멈춘 동안 키보드의 초점은 메뉴 안에 머문다
   ui.resumed = () => { input.paused = canvas.inert = false; noises.pause(false); canvas.focus(); before = performance.now(); };
-  document.addEventListener('visibilitychange', () => { before = performance.now(); }); let wasLocked = false; document.addEventListener('pointerlockchange', () => { if (wasLocked && !input.locked && !ui.paused && document.hasFocus()) pause(); wasLocked = input.locked; }); // Esc는 마우스를 놓으면서 멈춘다
+  document.addEventListener('visibilitychange', () => { before = performance.now(); if (document.hidden) game.save(); }); window.addEventListener('pagehide', () => game.save()); window.addEventListener('storage', () => { game.keeper.check(); game.warn(); }); let wasLocked = false; document.addEventListener('pointerlockchange', () => { if (wasLocked && !input.locked && !ui.paused && document.hasFocus()) pause(); wasLocked = input.locked; }); // Esc는 마우스를 놓으면서 멈춘다
 
   let before = performance.now(), auto = true, dark = 1;
   const frame = (now) => {
     if (broken) return; requestAnimationFrame(frame); const dt = clamp((now - before) / 1000, 1e-3, 1 / 20); before = now; const read = input.read(dt); if (read.pressed.has('Escape')) { if (ui.paused) ui.resume(); else pause(); }
-    if (!ui.paused) { game.update(dt, read); const a = game.player.auto; if (a !== auto) { auto = a; ui.say(a ? '스스로 걷습니다' : '직접 움직입니다', 2.2); } tune(dt); }
+    if (!ui.paused) { game.update(dt, read); const a = game.player.auto; if (a !== auto) { auto = a; if (!game.encounter.talk) ui.say(a ? '스스로 걷습니다' : '직접 움직입니다', 2.2); } ui.meet(game.encounter, game.view); tune(dt); }
     dark = Math.max(0, dark - dt / 1.4); renderer.look.fade = 1 - dark; game.render();
   };
-  game.update(1 / 60, input.read(1 / 60)); game.render(); await gpu.queue.onSubmittedWorkDone(); ui.ready(); canvas.focus(); listen().then(() => { if (noises.asleep) ui.say('아무 키나 누르면 소리가 켜집니다', 6); }); if (new URLSearchParams(location.search).has('debug')) window.game = { game, input, ui, gpu, canvas, stop: () => { broken = true; } };
+  game.update(1 / 60, input.read(1 / 60)); game.render(); await gpu.queue.onSubmittedWorkDone(); ui.ready(); canvas.focus(); if (game.keeper.unread) ui.say('지난 기억을 읽지 못해 새로 시작합니다', 6); listen().then(() => { if (noises.asleep) ui.say('아무 키나 누르면 소리가 켜집니다', 6); }); if (new URLSearchParams(location.search).has('debug')) window.game = { game, input, ui, gpu, canvas, stop: () => { broken = true; } };
   before = performance.now(); requestAnimationFrame(frame);
 }
 start().catch((e) => fail(e instanceof GpuUnavailable ? '이 컴퓨터에서는 열 수 없습니다' : '불러오다가 멈췄습니다', e));

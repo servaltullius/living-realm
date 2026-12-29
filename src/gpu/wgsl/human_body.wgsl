@@ -137,8 +137,8 @@ fn bootSDF(p: vec3f, s: vec3f, side: f32) -> G {
   var up = smin(foot, sh, 3.0 - snug) - crest(s.y * 1.15 + 1.0 * cos(th) + nn * 3.2) * 0.42 * ank - 0.12 * (vnoise(p * 0.35 + 70.0) - 0.5); let sole2d = smin(length((q.xz - vec2f(0.0, -2.9)) / vec2f(3.9, 4.9)) - 1.0, length((q.xz - vec2f(0.45, 12.0)) / vec2f(5.1, 8.6)) - 1.0, 0.5) * 3.9; let waist = sole2d; up = smax(up, 1.1 - s.y, 0.5);
   var sole = smax(waist - 0.28, abs(s.y - 0.95) - 0.55, 0.25); sole = min(sole, smax(max(length((q.xz - vec2f(0.0, -3.0)) / vec2f(3.75, 4.4)) * 3.75 - 3.75, q.z - 0.6), abs(s.y - 0.6) - 0.62, 0.2)); var g = gmin(G(up, 3.0), G(sole, 4.0));
   if (prm[4].z > 0.5) { return g; } // 덮개와 띠를 갑옷(armor/knight.js)이 따로 빚는다
-  let cuff = max(abs(legSDF(s) - 2.0 - 0.25 * nn) - 0.24, abs(s.y - top + 3.2) - 3.4 - 0.5 * cos(th)); g = gmin(g, G(cuff, 4.0)); // 접은 목
-  let st = max(abs(smin(foot, sh, 3.0) - 0.36) - 0.30, abs(dot(s - vec3f(0.0, 12.6, 0.0), normalize(vec3f(0.0, 1.0, -0.28)))) - 1.05); g = gmin(g, G(st, 4.0)); let bk = q - vec3f(4.9, 12.6, 0.6); let ring = max(sdBox(bk, vec3f(0.25, 1.35, 1.15), 0.15), -sdBox(bk, vec3f(1.0, 0.85, 0.65), 0.1)); return gmin(g, G(ring, 5.0));
+  let shaft = legSDF(s); let cuff = max(max(shaft - 2.24 - 0.25 * nn, 1.35 - shaft), abs(s.y - top + 3.2) - 3.4 - 0.5 * cos(th)); g = gmin(g, G(cuff, 4.0)); // 접은 목
+  let skin = smin(foot, sh, 3.0); let st = max(max(skin - 0.66, -0.4 - skin), abs(dot(s - vec3f(0.0, 12.6, 0.0), normalize(vec3f(0.0, 1.0, -0.28)))) - 1.05); g = gmin(g, G(st, 4.0)); let bk = q - vec3f(4.9, 12.6, 0.6); let ring = max(sdBox(bk, vec3f(0.25, 1.35, 1.15), 0.15), -sdBox(bk, vec3f(1.0, 0.85, 0.65), 0.1)); return gmin(g, G(ring, 5.0));
 }
 /** 가죽 조끼, 허리띠, 팔토시, 주머니. 3 가죽 4 짙은 가죽 5 쇠. 치마를 입으면 조끼 밑단을 허리띠 안에 넣고, 작은 주머니를 골반 뒤쪽에 찬다. 앞이나 옆에 차면 들린 허벅지에 밀리고 팔에 걸린다. */
 fn gearSDF(p: vec3f, s: vec3f, side: f32) -> G {
@@ -149,15 +149,15 @@ fn gearSDF(p: vec3f, s: vec3f, side: f32) -> G {
   if (prm[5].x < 0.5) { g = G(99.0, 3.0); }
   if (prm[5].x > 0.5) { for (var i = 0; i < 5; i++) { let y = 107.0 + f32(i) * 5.2; let q = p - vec3f(0.0, y, 0.0); let z = b - 2.5; let bar = max(sdBox(vec3f(q.x, q.y - 0.12 * q.x, 0.0), vec3f(1.55, 0.26, 1.0), 0.2), abs(z) - 0.30); if (p.z > 0.0) { g = gmin(g, G(bar, 4.0)); let kn = length(vec3f(s.x - 1.55, q.y, z - 0.1)) - 0.42; g = gmin(g, G(kn, 5.0)); } } }
   // 허리띠
-  let by = p.y - 101.2 - 0.16 * p.z * 0.5; let bt = max(abs(b - 3.0 - 0.3 * n) - 0.24, abs(by) - 2.25); g = gmin(g, G(bt, 4.0)); let bz = b - 3.55; if (p.z > 0.0) { let q = vec3f(p.x - 0.3, by, bz); let fr = max(sdBox(q, vec3f(2.9, 2.75, 0.24), 0.2), -sdBox(q, vec3f(2.15, 2.0, 2.0), 0.2)); g = gmin(g, G(min(fr, sdBox(q - vec3f(0.6, 0.0, 0.15), vec3f(2.3, 0.22, 0.18), 0.12)), 5.0)); let tail = max(abs(b - 3.5) - 0.2, sdBox(vec3f(p.x + 7.0, by + 0.05 * (p.x + 3.0), 0.0), vec3f(4.6, 1.9, 1.0), 0.3)); g = gmin(g, G(tail, 4.0)); }
+  let by = p.y - 101.2 - 0.16 * p.z * 0.5; let bt = smax(max(b - 3.24 - 0.3 * n, 2.3 - b), abs(by) - 2.25, 0.12); /* 안쪽은 옷에 묻히게 두껍다. 얇으면 그물이 놓쳐 구멍이 난다 */ g = gmin(g, G(bt, 4.0)); let bz = b - 3.55; if (p.z > 0.0) { let q = vec3f(p.x - 0.3, by, bz); let fr = max(sdBox(q, vec3f(2.9, 2.75, 0.24), 0.2), -sdBox(q, vec3f(2.15, 2.0, 2.0), 0.2)); g = gmin(g, G(min(fr, sdBox(q - vec3f(0.6, 0.0, 0.15), vec3f(2.3, 0.22, 0.18), 0.12)), 5.0)); let tail = max(max(b - 3.75, 2.6 - b), sdBox(vec3f(p.x + 7.0, by + 0.05 * (p.x + 3.0), 0.0), vec3f(4.6, 1.9, 1.0), 0.3)); g = gmin(g, G(tail, 4.0)); }
   // 주머니와 칼집
   if (prm[5].z > 0.5) { var pq = rotY(p - vec3f(-17.8, 94.0, 6.4), 1.05); let small = select(1.0, 0.78, skirted); if (skirted) { pq = rotX(rotY(p - vec3f(-19.5, 99.5, -8.4), 2.1), 0.30) / small; } var pouch = sdBox(pq - vec3f(0.0, 0.0, 0.0), vec3f(4.3, 5.0, 1.7), 1.5); pouch = smin(pouch, sdEll(pq - vec3f(0.0, -1.4, 0.4), vec3f(4.7, 4.2, 2.5)), 1.0); g = gmin(g, G(pouch * small, 3.0)); let flap = max(sdBox(pq - vec3f(0.0, 2.2, 0.35), vec3f(4.7, 3.6 - 0.12 * pq.x * pq.x, 2.25), 1.2), -sdBox(pq - vec3f(0.0, 1.2, -0.2), vec3f(4.35, 4.0, 1.95), 1.0)); g = gmin(g, G(flap * small, 4.0)); g = gmin(g, G((length((pq - vec3f(0.0, -0.9, 2.75)) * vec3f(1.0, 1.0, 1.4)) - 0.55) * small, 5.0));
   let kq = rotX(rotZ(p - vec3f(22.5, 88.0, 1.0), -0.10), -0.26); // 자루가 앞으로 기울어야 망토를 찌르지 않고, 허리 쪽으로 누워야 팔에 걸리지 않는다
    let kn = sdBox(kq - vec3f(0.0, -2.0, 0.0), vec3f(0.95, 9.5, 1.9 - 0.06 * (4.0 - kq.y)), 0.8); g = gmin(g, G(kn, 4.0)); g = gmin(g, G(sdCone(kq, vec3f(0.0, 8.6, 0.0), vec3f(0.0, 18.0, 0.0), 1.15, 1.3) + 0.12 * crest(kq.y * 5.0), 3.0)); g = gmin(g, G(sdBox(kq - vec3f(0.0, 8.0, 0.0), vec3f(1.1, 0.45, 2.5), 0.3), 5.0)); g = gmin(g, G(length(kq - vec3f(0.0, 18.8, 0.0)) - 1.5, 5.0)); }
   // 팔토시
   if (prm[5].y < 0.5) { return g; }
-  let E = elbowJ(); let W = wristJ(); let f = sdSeg(s, E, W); let L2 = length(W - E); let l = f.y * L2; let a0 = L2 - prm[4].y - 1.5; let ar = armSDF(s) - 0.85 - 0.12 * n; var br = max(ar, max(a0 - l, dot(s - W, normalize(W - E)) - 0.4)); br = max(br, -(ar + 0.42)); g = gmin(g, G(br, 3.0));
-  for (var i = 0; i < 2; i++) { let c = mix(a0 + 1.6, L2 - 2.0, f32(i)); g = gmin(g, G(max(abs(ar - 0.18) - 0.2, abs(l - c) - 0.62), 4.0)); } return g;
+  let E = elbowJ(); let W = wristJ(); let f = sdSeg(s, E, W); let L2 = length(W - E); let l = f.y * L2; let a0 = L2 - prm[4].y - 1.5; let ar = armSDF(s) - 0.85 - 0.12 * n; var br = max(ar, max(a0 - l, dot(s - W, normalize(W - E)) - 0.4)); br = max(br, -(ar + 0.85)); g = gmin(g, G(br, 3.0));
+  for (var i = 0; i < 2; i++) { let c = mix(a0 + 1.6, L2 - 2.0, f32(i)); g = gmin(g, G(max(max(ar - 0.38, -0.4 - ar), abs(l - c) - 0.62), 4.0)); } return g;
 }
 /** 어깨에 걸친 망토의 윗단. 가슴 앞 두 여밈쇠에서 어깨를 넘어가고, 등 위에서는 주름 잡힌 단이 망토가 꿰인 자리를 덮는다. 6 망토 천 5 쇠 */
 fn collarSDF(p: vec3f, s: vec3f) -> G {
@@ -180,11 +180,16 @@ fn cowlSDF(p: vec3f, s: vec3f, side: f32) -> G {
 }
 
 /** 머리에 쓴 것. 1 펠트 모자 2 챙 넓은 모자 3 머릿수건. 속이 차 있어 그 안의 머리칼은 심지 않는다. 7 모자 천 */
-fn hatSDF(c: vec3f) -> G {
+fn hatSDF(c: vec3f, band: bool) -> G { // band면 모자에 두른 띠만 잰다. 한 그물로 뽑으면 재질의 경계가 톱니가 된다
   let kind = prm[6].x; let s = vec3f(abs(c.x), c.y, c.z); let th = atan2(c.x, c.z); let n = vnoise(c * 0.35 + 90.0) - 0.5; let n2 = vnoise(c * 0.9 + 70.0) - 0.5;
   let line = c.y - 4.6 + 0.26 * (7.0 - c.z) + 0.02 * s.x * s.x; // 모자가 앉는 비스듬한 면
   if (kind < 1.5) { var d = sdEll(c - vec3f(0.3, 5.6, -2.2), vec3f(8.7, 8.0, 10.6)) - n * 0.9 - 0.45 * crest(c.y * 0.9 + n * 6.0 + th * 0.6) * smoothstep(6.0, 9.0, c.y); d = smax(d, -line, 0.6); let roll = abs(sdEll(c - vec3f(0.0, 4.6, -1.7), vec3f(8.8, 9.4, 10.7)) - 0.25) - 0.62; d = smin(d, max(roll, abs(line - 1.3) - 1.5) - 0.25, 0.5); return G(d, 7.0); }
-  if (kind < 2.5) { var d = sdEll(c - vec3f(0.0, 6.0, -1.8), vec3f(8.5, 9.6, 10.2)) - n * 0.7; d = smax(d, c.y - 13.4 + 0.12 * c.z + 1.6 * exp(-sq(c.x / 2.6)), 1.8); d = smax(d, -line, 0.6); let r = length(vec2f(c.x * 1.06, c.z + 1.6)); let bend = 0.018 * sq(max(r - 9.0, 0.0)) * (0.7 + 0.5 * cos(2.0 * th)) - n2 * 0.7 - 0.5 * sin(th * 2.0 + 1.0) * smoothstep(9.0, 17.0, r); let brim = max(abs(line - 0.3 + bend * select(1.0, -0.6, cos(th) < -0.6)) - 0.42, r - 17.4 - n * 1.2); d = smin(d, brim, 1.4); let band = max(abs(sdEll(c - vec3f(0.0, 6.0, -1.8), vec3f(8.5, 9.6, 10.2)) - 0.35) - 0.28, abs(line - 1.7) - 1.0); return gmin(G(d, 7.0), G(band, 4.0)); }
+  if (kind < 2.5) { // 챙은 앞뒤가 처지고 뒤통수에서는 살짝 들린다. 띠는 모자통의 겉을 그대로 따라 두른다
+    let crown = sdEll(c - vec3f(0.0, 6.0, -1.8), vec3f(8.5, 9.6, 10.2)) - n * 0.7; var d = smax(crown, c.y - 13.4 + 0.12 * c.z + 1.6 * exp(-sq(c.x / 2.6)), 1.8); d = smax(d, -line, 0.6);
+    let r = length(vec2f(c.x * 1.06, c.z + 1.6)); let droop = 0.018 * sq(max(r - 9.0, 0.0)) * (0.7 + 0.5 * cos(2.0 * th)) * mix(1.0, -0.6, smoothstep(-0.2, -0.95, cos(th))); let wave = 0.5 * sin(th * 2.0 + 1.0) * smoothstep(9.0, 17.0, r) + 0.22 * sin(th * 7.0 + 2.0 * n) * smoothstep(12.0, 17.0, r);
+    if (band) { return G(smax(smax(crown - 0.55, abs(line - 1.75) - 1.05, 0.3), -0.8 - crown, 0.1), 4.0); }
+    let brim = smax(abs(line - 0.3 + droop - wave) - 0.46, r - 17.4 - 0.5 * sin(th * 3.0 + 0.6), 0.6); d = smin(d, brim, 1.4); return G(d, 7.0);
+  }
   // 머릿수건: 이마 위에서 귀를 덮고 뒷목에서 묶는다
   var d = sdEll(c - vec3f(0.0, 3.6, -2.0), vec3f(8.9, 8.9, 10.8)); d = smin(d, sdEll(c - vec3f(0.0, -2.5, -5.6), vec3f(8.3, 8.0, 7.4)), 3.0); d = smin(d, sdEll(c - vec3f(0.0, 0.8, -11.4), vec3f(4.6, 4.4, 3.6)), 3.0); let fold = crest(length(c - vec3f(0.0, -7.0, -11.0)) * 0.95 + n * 5.0 + th) * 0.55 + crest(th * 7.0 + n * 6.0) * 0.18; d -= fold * smoothstep(9.5, 3.0, c.y); d = smax(d, c.z - 1.4 - 0.98 * max(c.y, 0.0) - 0.30 * min(c.y, 0.0) , 0.7); d = smax(d, -11.6 - c.y - 0.15 * c.z, 0.8); let knot = smin(sdEll(c - vec3f(0.6, -9.2, -11.4), vec3f(1.9, 1.5, 1.4)), sdEll(rotZ(c - vec3f(-0.4, -13.0, -11.6), 0.2), vec3f(1.5, 4.2, 0.55)), 0.8); return G(smin(d, knot, 0.9), 7.0);
 }

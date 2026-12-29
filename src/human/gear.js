@@ -14,7 +14,7 @@ const slot = (layer, color, scale, bump = 1, rough = 1) => [...color, LAYER[laye
 const PAINT = new Float32Array([
   ...slot('board', [0.200, 0.128, 0.072], 3.2, 0.8), ...slot('iron', [0.30, 0.29, 0.28], 9, 0.8), ...slot('linen', [0.235, 0.150, 0.075], 22, 1.6, 1.05), ...slot('linen', [0.46, 0.42, 0.34], 12),
   ...slot('leather', [0.200, 0.225, 0.235], 26, 0.7, 0.42), ...slot('leather', [0.270, 0.142, 0.060], 9, 1.3, 1.15), ...slot('board', [0.150, 0.092, 0.052], 5, 0.5, 0.8), ...slot('linen', [0.018, 0.017, 0.016], 8),
-  0.45, 0, 0, 0,
+  0.45, 0, 0.6, 0,
 ]);
 
 const ring = (m, r, y, thick, wave = 0, turns = 0, n = 36) => { const p = []; for (let i = 0; i <= n; i++) { const a = (i / n) * TAU, q = r + wave * Math.cos(a * turns); p.push([Math.sin(a) * q, y, Math.cos(a) * q]); } m.tube(p, p.map(() => thick), 6, false, false); };
@@ -78,6 +78,9 @@ const MAKE = {
   },
 };
 const HANGS = new Set(['basket', 'bucket', 'fish']);
+/** 매달린 것이 옷자락을 미는 모양. 쥔 곳에서 아래로 [위 끝, 아래 끝, 위 반지름, 아래 반지름](m) */
+const BULK = { basket: [0.240, 0.320, 0.165, 0.135], bucket: [0.193, 0.422, 0.160, 0.137], fish: [0.055, 0.280, 0.062, 0.080] };
+const CLEAR = 0.02; // 매달린 것은 몸 쪽으로 이보다(라디안) 기울지 않는다. 그쪽에는 다리와 옷자락이 받치고 있다
 export const GEAR = Object.keys(MAKE);
 
 /** MeshBuilder의 그물을 뼈 하나에 붙은 옷감 그물로 옮긴다. */
@@ -91,7 +94,7 @@ function rigid(gpu, m) {
 export class Gear {
   constructor(world, kind, seed = 1) {
     const { gpu, renderer } = world; this.world = world; this.kind = kind; this.hangs = HANGS.has(kind); const m = new MeshBuilder(); MAKE[kind](m, new Random(seed * 31 + 5)); const mesh = rigid(gpu, m);
-    this.data = new Float32Array(24); this.bones = gpu.storage(96, 'gearBone'); this.tilt = [0, 0]; this.speed = [0, 0]; this.fresh = true;
+    this.data = new Float32Array(24); this.bones = gpu.storage(96, 'gearBone'); this.tilt = [0, 0]; this.speed = [0, 0]; this.fresh = true; this.bulk = null;
     this.drawable = new Drawable({ family: 'garment', vertex: [mesh.vertex], index: mesh.index, indexCount: mesh.count, group: renderer.group('garment', { 0: this.bones, 1: (world.gearPaint ??= gpu.uniform(PAINT, 'gear')) }), radius: 1.4, maxCascade: 2, label: kind });
   }
   /** 쥔 손의 자리와 축. side는 1(왼쪽) 또는 -1, onArm이면 아래팔에 건다. */
@@ -99,15 +102,32 @@ export class Gear {
     const { pose, scale: k, position: P } = person, S = side > 0 ? 'L' : 'R', q = pose.worldQ[BONE[`hand${S}`]], m = (v) => (side > 0 ? v : [-v[0], v[1], v[2]]); const [X, Y, Z] = HAND_AXES.map((v) => quatRotate(q, m(v))); let at = mad(mad(pose.worldP[BONE[`hand${S}`]], Y, 0.078), Z, 0.026);
     if (onArm) { const e = pose.worldP[BONE[`fore${S}`]], w = pose.worldP[BONE[`hand${S}`]]; at = add([0, 1, 2].map((i) => lerp(e[i], w[i], 0.60)), [0, 0.048, 0]); } return { at: [at[0] * k + P[0], at[1] * k + P[1], at[2] * k + P[2]], thumb: X, fingers: Y, palm: Z };
   }
-  /** 손에 맞춰 놓는다. blade는 자루 둘레로 날을 돌린 각이다. */
+  /** 손에 맞춰 놓는다. blade는 자루 둘레로 날을 돌린 각이다. 매달린 것이면 bulk에 옷자락을 미는 캡슐도 적는다. */
   update(dt, person, side, yaw, blade = 0) {
     const g = Gear.grip(person, side, this.kind === 'basket'); let x, y, z;
     if (this.hangs) { // 손이 빨라지거나 느려지면 뒤처졌다가 돌아온다
-      const v = this.last && dt > 0 ? [(g.at[0] - this.last[0]) / dt, (g.at[2] - this.last[2]) / dt] : [0, 0], a = this.vel && dt > 0 ? v.map((q, i) => clamp((q - this.vel[i]) / dt, -9, 9)) : [0, 0]; this.vel = v; const n = Math.max(1, Math.ceil(dt / 0.008)), d = dt / n;
+      if (this.fresh) { this.last = this.vel = null; this.tilt.fill(0); this.speed.fill(0); }
+      const v = this.last && dt > 0 ? [(g.at[0] - this.last[0]) / dt, (g.at[2] - this.last[2]) / dt] : null, a = v && this.vel ? v.map((q, i) => clamp((q - this.vel[i]) / dt, -9, 9)) : [0, 0]; this.vel = v; const n = Math.max(1, Math.ceil(dt / 0.008)), d = dt / n;
       for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { this.speed[k] += (-34 * this.tilt[k] - 3.2 * a[k] - 3.4 * this.speed[k]) * d; this.tilt[k] = clamp(this.tilt[k] + this.speed[k] * d, -0.3, 0.3); }
-      y = norm([-this.tilt[0], 1, -this.tilt[1]]); z = norm(mad([Math.sin(yaw), 0, Math.cos(yaw)], y, -(Math.sin(yaw) * y[0] + Math.cos(yaw) * y[2]))); x = cross(y, z);
+      const out = [side * Math.cos(yaw), -side * Math.sin(yaw)], back = Math.max(0, -CLEAR - this.tilt[0] * out[0] - this.tilt[1] * out[1]), lean = this.tilt.map((v, i) => v + back * out[i]);
+      y = norm([-lean[0], 1, -lean[1]]); z = norm(mad([Math.sin(yaw), 0, Math.cos(yaw)], y, -(Math.sin(yaw) * y[0] + Math.cos(yaw) * y[2]))); x = cross(y, z);
     } else { y = g.thumb; const c = Math.cos(blade), s = Math.sin(blade); z = add(mul(g.fingers, -c), mul(g.palm, s)); x = norm(cross(y, z)); z = cross(x, y); }
-    this.last = g.at; const k = person.scale, d = this.data; d.copyWithin(12, 0, 12); d.set([x[0] * k, y[0] * k, z[0] * k, g.at[0], x[1] * k, y[1] * k, z[1] * k, g.at[1], x[2] * k, y[2] * k, z[2] * k, g.at[2]]); if (this.fresh) { d.copyWithin(12, 0, 12); this.fresh = false; }
+    this.last = g.at; const k = person.scale, d = this.data; if (this.hangs) { const [a, b, ra, rb] = BULK[this.kind]; this.bulk = [mad(g.at, y, -a * k), mad(g.at, y, -b * k), ra * k, rb * k]; } d.copyWithin(12, 0, 12); d.set([x[0] * k, y[0] * k, z[0] * k, g.at[0], x[1] * k, y[1] * k, z[1] * k, g.at[1], x[2] * k, y[2] * k, z[2] * k, g.at[2]]); if (this.fresh) { d.copyWithin(12, 0, 12); this.fresh = false; }
     this.world.gpu.queue.writeBuffer(this.bones, 0, d); this.drawable.center = g.at;
   }
+}
+
+/** 한 사람이 두 손에 든 것들. 바꿔 들면 보이는 것도 함께 바뀐다. 만든 물건은 간직했다가 다시 쓴다. */
+export class Hands {
+  constructor(world, scene, seed) { Object.assign(this, { world, scene, seed }); this.made = new Map(); this.held = []; this.names = ''; this.shown = false; }
+  /** kinds는 [앞손에 든 것, 다른 손에 든 것]이다. 빈손이면 빈 목록이다. */
+  hold(kinds) {
+    const names = kinds.join(); if (names === this.names) return; const was = this.shown; this.show(false); this.names = names;
+    this.held = kinds.map((k) => { if (!this.made.has(k)) this.made.set(k, new Gear(this.world, k, this.seed)); const g = this.made.get(k); g.fresh = true; return g; }); this.show(was);
+  }
+  show(on) { if (on === this.shown) return; this.shown = on; const { drawables } = this.scene; for (const g of this.held) if (on) drawables.add(g.drawable); else drawables.delete(g.drawable); }
+  /** 자리가 갑자기 바뀌었다. 흔들림을 처음부터 다시 센다. */
+  settle() { for (const g of this.held) g.fresh = true; }
+  /** side는 앞손이 어느 쪽인지(1 왼쪽, -1 오른쪽), blade는 자루 둘레로 날을 돌린 각이다. 매달린 짐이 있으면 돌려준다. */
+  update(dt, person, side, yaw, blade = 0) { this.held.forEach((g, i) => g.update(dt, person, i ? -side : side, yaw, blade)); return this.held.find((g) => g.hangs) ?? null; }
 }

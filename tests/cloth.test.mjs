@@ -99,7 +99,7 @@ test('한 장 만에 뒤돌아 세워도 망토가 앞으로 넘어와 걸리지
 async function evening(seconds, seed) {
   const world = NOWHERE, scene = { drawables: new Set(), lights: [] }, town = buildBuildings(world, scene, heightAt), props = buildProps(world, scene, heightAt), trees = await buildTrees(world, scene, heightAt);
   const ground = (x, z) => Math.max(heightAt(x, z), town.floorAt(x, z)), space = new Space({ heightAt: ground }).add([...town.colliders, ...props.colliders, ...trees.colliders]), village = new Village({ doors: town.doors, seats: props.seats, colliders: space.solids, seed }); Person.create = async (w, extractor, look) => { const p = new Person(w, look); if (look.cloth) p.wear = new Wear(p, look.cloth, look.wear.slots); return p; };
-  const folk = await Folk.create(world, null, village, ground), view = { position: [0, 5, 400], forward: [0, 0, 1] }, caught = {}, since = {}, dt = 1 / 60;
+  const folk = await Folk.create(world, scene, null, village, ground, { faces: {} }), view = { position: [0, 5, 400], forward: [0, 0, 1] }, caught = {}, since = {}, dt = 1 / 60;
   for (let n = 0; n < seconds * 60; n++) {
     village.update(dt, { pos: [400, 400], yaw: 0, speed: 0 }); folk.update(dt, view, scene, { wind, floor: ground }); clock += dt; if (n % 6) continue;
     for (const { data, person } of folk.list) { const skirt = data.visible && person.wear?.sheets.find((s) => s.wrap)?.cloth; if (!skirt || torn(skirt) < 4) { since[data.id] = 0; continue; } if ((since[data.id] = (since[data.id] ?? 0) + 0.1) > 0.5) caught[data.id] = +((caught[data.id] ?? 0) + 0.1).toFixed(1); }

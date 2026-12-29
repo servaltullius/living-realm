@@ -30,14 +30,19 @@ export class Noises {
   }
   hit(tool, { pos, yaw }) { const x = pos[0] + Math.sin(yaw) * TOOL_REACH, z = pos[1] + Math.cos(yaw) * TOOL_REACH; this.sound.tool(tool, [x, this.game.space.heightAt(x, z) + (tool === 'hammer' ? 0.9 : 0.05), z]); }
 
+  knock(pos) { this.sound.knock(pos); }
+  winch(pos) { return this.sound.winch(pos); }
+  pour(pos) { this.sound.pour(pos); }
+
   update(dt) {
     const { game, sound } = this, { player, camera } = game;
     // 자리에 앉고 일어날 때, 몸을 크게 돌릴 때 옷이 스친다
     const turn = Math.abs(wrapAngle(player.yaw - this.facing)); if (turn > 1.1 || !!player.seat !== this.seated) { if (player.speed < 1) sound.cloth(player.seat ? 0.9 : 0.6); this.facing = player.yaw; this.seated = !!player.seat; } else if (player.speed > 1) this.facing = player.yaw;
     for (const f of this.folk) {
       const { data, head } = f.r; if (data.visible === f.inside) { f.inside = !data.visible; const [x, z] = data.pos, near = this.doors.reduce((a, d) => (Math.hypot(d[0] - x, d[2] - z) < Math.hypot(a[0] - x, a[2] - z) ? d : a)); if (Math.hypot(near[0] - x, near[2] - z) < 3) sound.door([near[0], near[1] + 1.1, near[2]]); }
-      const talking = data.visible && (data.action === 'talk' || data.action === 'sit') && data.gesture > 0.1; if (talking || f.talking) sound.murmur(head, talking, { id: data.id, woman: f.woman }); f.talking = talking;
+      const talking = data.visible && (data.action === 'talk' || data.action === 'sit' || data.attending || data.line) && data.gesture > 0.1; if (talking || f.talking) sound.murmur(head, talking, { id: data.id, woman: f.woman }); f.talking = talking;
     }
+    const speaking = game.encounter.speaking; if (speaking || this.speaking) sound.murmur(game.village.heroHead, speaking, { id: 'hero', woman: true }); this.speaking = speaking;
     sound.update({ dt, time: game.time, listener: { pos: camera.view.position, forward: camera.view.forward }, places: this.places, night: NIGHT, wind: saturate(game.scene.wind.strength * BREEZE) });
   }
 }

@@ -1,0 +1,20 @@
+{
+ "faces": {
+  "VillageSmith": 1
+ },
+ "even": 0.25,
+ "rest": {
+  "mouthCornerPullL": 0.04,
+  "mouthCornerPullR": 0.04,
+  "eyeCheekRaiseL": 0.02,
+  "eyeCheekRaiseR": 0.02
+ },
+ "makeup": {
+  "rim": 0.5,
+  "tone": [
+   0.42,
+   0.265,
+   0.19
+  ]
+ }
+}

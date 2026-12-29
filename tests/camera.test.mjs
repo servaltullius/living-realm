@@ -53,3 +53,13 @@ test('처마 밑으로 들어서거나 벽 모서리를 돌 때 카메라가 튀
   }
   assert.ok(jumps.length < 15, `한 장에 1m 넘게 튄 것이 ${jumps.length}번이다: ${jumps.slice(0, 5).join(' | ')}`); assert.ok(!jumps.some((j) => +j.match(/([\d.]+)m$/)[1] > 2), jumps.join(' | '));
 });
+
+test('이야기할 때 기둥이나 벽이 상대의 얼굴을 가리지 않는다', () => { // 문 앞과 의자 앞에서 여러 쪽으로 마주 서 본다
+  const spots = [...Object.values(town.doors).flatMap((d) => [0, 0.4, 0.8, 1.2].flatMap((out) => [-0.5, 0, 0.5].map((side) => ({ at: [d.pos[0] + Math.sin(d.yaw) * out + Math.cos(d.yaw) * side, d.pos[2] + Math.cos(d.yaw) * out - Math.sin(d.yaw) * side], yaw: d.yaw, high: 1.62 })))), ...props.seats.filter((s) => s.pos).map((s) => ({ at: [s.pos[0], s.pos[2]], yaw: s.yaw ?? 0, high: 1.2 }))], bad = []; let all = 0;
+  for (const { at, yaw, high } of spots) for (const off of [-0.7, -0.35, 0, 0.35, 0.7]) {
+    const p = space.push(at[0] + Math.sin(yaw + off) * 1.45, at[1] + Math.cos(yaw + off) * 1.45, 0.3), pos = [p[0], ground(...p), p[1]], partner = [at[0], ground(...at) + high, at[1]], far = Math.hypot(p[0] - at[0], p[1] - at[1]); if (far < 0.9 || far > 2.2) continue;
+    const camera = new Camera(space); camera.cut(yaw + off + Math.PI); let eye; for (let i = 0; i < 180; i++) eye = camera.update(1 / 60, { pos, yaw: Math.atan2(at[0] - p[0], at[1] - p[1]), speed: 0, sit: false, partner }, { turn: [0, 0], zoom: 0, auto: 0 }).position; all++;
+    const d = partner.map((v, k) => v - eye[k]), l = Math.hypot(...d); for (let t = 0.15; t < l - 0.4; t += 0.04) if (solid(...eye.map((v, k) => v + (d[k] / l) * t))) { bad.push(`${at.map((v) => v.toFixed(1))} ${off}`); break; }
+  }
+  assert.ok(all > 300, `자리가 ${all}곳뿐이다`); assert.ok(bad.length <= all * 0.004, `${all}곳 가운데 ${bad.length}곳에서 상대가 가렸다: ${bad.slice(0, 12).join(' | ')}`);
+});

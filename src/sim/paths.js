@@ -208,6 +208,8 @@ const PLACES = [
 export class Wanderer {
   constructor(seed, colliders) { this.rng = new Random(seed); this.net = survey(colliders); this.turn = 0; this.last = PLACES.map((_, i) => i - PLACES.length); this.here = -1; this.seat = null; }
 
+  /** 사용자가 고른 의자를 맡는다. */
+  take(place) { this.release(); this.seat = place; place.by = this; }
   /** 맡아 둔 의자를 돌려준다. */
   release() { if (this.seat) this.seat.by = null; this.seat = null; }
 

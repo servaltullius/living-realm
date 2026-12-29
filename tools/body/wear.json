@@ -1,0 +1,10 @@
+{
+ "shopkeeper": { "bare": 14, "open": 8, "cloth": { "shirt": { "neck": 3.2, "dip": 3.5, "slit": 0, "sleeve": 3.0, "ease": 2.0, "cuff": 8, "full": 0.09 }, "vest": { "deep": 15, "gap": 1.6, "strap": 3.0, "wide": 3.8 } } },
+ "smith": { "bare": 11, "cloth": { "shirt": { "neck": 1.2, "dip": -1.0, "sleeve": 2.45, "cuff": 7, "band": 6.5 }, "trousers": {} } },
+ "innkeeper": { "bare": 7, "open": 12, "belly": 2.0, "cloth": { "shirt": { "sleeve": 2.6, "cuff": 2.5 }, "vest": { "front": "button", "gap": 0, "wide": 5.5, "deep": 10, "step": 4.6 }, "trousers": {} } },
+ "farmwife": { "bare": 16, "open": 8, "cloth": { "shirt": { "neck": 2.8, "dip": 2.5, "slit": 0, "sleeve": 2.6, "ease": 2.0, "cuff": 10, "full": 0.08 }, "vest": { "deep": 13, "gap": 1.4, "strap": 2.8, "wide": 3.8 } } },
+ "farmer": { "bare": 8, "cloth": { "shirt": { "ease": 1.8, "sleeve": 2.4, "cuff": 3, "bend": 1.6 }, "trousers": {} } },
+ "woodcutter": { "bare": 11, "cloth": { "shirt": { "sleeve": 2.2, "cuff": 7, "band": 6.5, "bend": 1.6 }, "vest": { "deep": 12, "gap": 1.0, "strap": 2.0, "wide": 6.5, "thick": 0.45 }, "trousers": {} } },
+ "fisher": { "bare": 8, "cloth": { "shirt": { "sleeve": 2.4, "cuff": 3, "bend": 1.6 }, "cowl": {}, "trousers": {} } },
+ "elder": { "bare": 8, "cloth": { "shirt": { "sleeve": 2.6, "cuff": 2.5, "bend": 1.6 }, "cowl": {}, "trousers": {} } }
+}

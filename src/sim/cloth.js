@@ -12,14 +12,18 @@ const ASTRIDE = 2.5, OVER = 0.010; // 이웃한 두 알갱이가 이 배보다 �
 
 /** 천을 미는 몸. 끝점 둘과 반지름 둘을 가진 캡슐들이며, 지난 프레임의 자리도 함께 둔다. */
 export class Body {
-  /** solid 앞에서부터 이만큼이 몸통과 다리다. 나머지는 옷 밖에 있는 손이라, 천을 처음 늘어뜨릴 때는 따지지 않는다. */
-  constructor(count, solid = count) { this.count = count; this.solid = solid; this.now = new Float32Array(count * 8); this.before = new Float32Array(count * 8); }
+  /** solid 앞에서부터 이만큼이 몸통과 다리다. 나머지는 옷 밖에 있는 손과 짐이라, 천을 처음 늘어뜨릴 때는 따지지 않는다. */
+  constructor(count, solid = count) { this.count = this.own = count; this.solid = solid; this.now = new Float32Array((count + 1) * 8); this.before = new Float32Array((count + 1) * 8); this.load = null; }
   /** 새 자리를 쓰기 전에 부른다. */
   turn() { [this.now, this.before] = [this.before, this.now]; }
   set(i, a, b, ra, rb) { const d = this.now, o = i * 8; d[o] = a[0]; d[o + 1] = a[1]; d[o + 2] = a[2]; d[o + 3] = ra; d[o + 4] = b[0]; d[o + 5] = b[1]; d[o + 6] = b[2]; d[o + 7] = rb; }
-  /** 손마다 가장 가까운 다리나 몸통 쪽 방향. 천은 언제나 손보다 그쪽에 머문다. */
+  /** 손에 든 짐을 맨 뒤에 놓는다. 없으면 null이다. 새로 든 짐은 지난 자리도 지금 자리로 맞춘다. */
+  bear(load) {
+    this.count = this.own + (load ? 1 : 0); if (load) { const o = this.own * 8; this.set(this.own, ...load.bulk); if (load !== this.load) this.before.set(this.now.subarray(o, o + 8), o); } this.load = load;
+  }
+  /** 손과 짐마다 가장 가까운 다리나 몸통 쪽 방향. 천은 언제나 손보다 그쪽에 머문다. */
   inward() {
-    const d = this.now, out = (this.toward ??= new Float32Array(this.count * 8)); for (let c = this.solid * 8; c < this.count * 8; c += 8) {
+    const d = this.now, out = (this.toward ??= new Float32Array(this.now.length)); for (let c = this.solid * 8; c < this.count * 8; c += 8) {
       const x = (d[c] + d[c + 4]) / 2, y = (d[c + 1] + d[c + 5]) / 2, z = (d[c + 2] + d[c + 6]) / 2; let best = Infinity;
       for (let o = 0; o < this.solid * 8; o += 8) { const bx = d[o + 4] - d[o], by = d[o + 5] - d[o + 1], bz = d[o + 6] - d[o + 2], t = Math.min(1, Math.max(0, ((x - d[o]) * bx + (y - d[o + 1]) * by + (z - d[o + 2]) * bz) / (bx * bx + by * by + bz * bz || 1))), dx = d[o] + bx * t - x, dy = d[o + 1] + by * t - y, dz = d[o + 2] + bz * t - z, l = Math.hypot(dx, dy, dz) || 1, far = l - d[o + 3] - (d[o + 7] - d[o + 3]) * t; if (far < best) { best = far; out[c] = dx / l; out[c + 1] = dy / l; out[c + 2] = dz / l; } }
     }
@@ -135,8 +139,8 @@ export class Cloth {
   step(dt, body, wind, floor, shell = null) {
     const { x, p, v, a, b, rest, soft, links, cols, count, near, touched, touch } = this; const steps = clamp(Math.ceil(dt / Math.min(STEP * this.coarse, LONGEST) - 0.01), 1, MOST), h = dt / steps, ih = 1 / h, scale = (STEP * STEP) / (h * h); const n3 = count * 3, free = cols * 3; const now = body.now, was = body.before;
     // 이번 프레임에 닿을 만한 알갱이와 캡슐만 고른다. 알갱이는 아직 지난 자리에 있으므로 몸이 지나온 자리까지 살핀다
-    let pairs = 0; const M = this.margin, hands = body.solid * 8, toward = body.solid < body.count ? body.inward() : null; for (let c = 0; c < body.count; c++) {
-      const o = c * 8; const mx = Math.min(now[o], now[o + 4], was[o], was[o + 4]), Mx = Math.max(now[o], now[o + 4], was[o], was[o + 4]), my = Math.min(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), My = Math.max(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), mz = Math.min(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), Mz = Math.max(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), r = Math.max(now[o + 3], now[o + 7]) + M + (c < body.solid ? 0.07 : BEYOND);
+    let pairs = 0; const M = this.margin, hands = body.solid * 8, toward = body.solid < body.count ? body.inward() : null; for (let k = 0; k < body.count; k++) { // 손을 먼저, 몸을 나중에 본다. 거꾸로면 손이 천을 몸속으로 밀어 넣어 안에 입은 바지가 드러난다
+      const c = (k + body.solid) % body.count, o = c * 8; const mx = Math.min(now[o], now[o + 4], was[o], was[o + 4]), Mx = Math.max(now[o], now[o + 4], was[o], was[o + 4]), my = Math.min(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), My = Math.max(now[o + 1], now[o + 5], was[o + 1], was[o + 5]), mz = Math.min(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), Mz = Math.max(now[o + 2], now[o + 6], was[o + 2], was[o + 6]), r = Math.max(now[o + 3], now[o + 7]) + M + (c < body.solid ? 0.07 : BEYOND);
       for (let i = free; i < n3; i += 3) if (x[i] > mx - r && x[i] < Mx + r && x[i + 1] > my - r && x[i + 1] < My + r && x[i + 2] > mz - r && x[i + 2] < Mz + r && pairs < near.length - 1) { near[pairs++] = i; near[pairs++] = o; }
     }
     // 바람은 천의 면을 민다. 면의 방향은 프레임마다 한 번만 잰다

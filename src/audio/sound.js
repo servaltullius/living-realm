@@ -123,6 +123,12 @@ export class Sound {
   cloth(strength = 0.5) { if (!this.awake) return; const { r } = this; this.play('cloth', { gain: 0.42 * strength, rate: r.range(0.85, 1.1), pan: r.range(-0.12, 0.12), wet: 0.01, near: 0.05 }); if (r.next() < 0.45) this.play('leather', { gain: 0.34 * strength, rate: r.range(0.85, 1.1), at: r.range(0.03, 0.16), wet: 0.01, near: 0.05 }); }
   /** 문이 열렸다 닫힌다. 여관 문이면 그사이 안의 소리가 새어 나온다. */
   door(pos) { if (!this.awake) return; this.play('door', { pos, gain: 0.42, rate: this.r.range(0.94, 1.05), ref: 3, wet: 0.10, near: 0.25 }); if (Math.hypot(pos[0] - INN.at[0], pos[2] - INN.at[1]) < 14) this.doorway = 1.75; }
+  /** 문을 세 번 두드린다. */
+  knock(pos) { if (this.awake) this.play('knock', { pos, gain: 0.5, rate: this.r.range(0.96, 1.04), ref: 2.5, wet: 0.08, near: 0.25 }); }
+  /** 우물에서 물을 길어 올린다. 그만두는 함수를 돌려준다. */
+  winch(pos) { const p = this.awake && this.play('winch', { pos, gain: 0.5, ref: 2.5, wet: 0.05, near: 0.12 }); return () => { if (!p) return; const now = this.ctx.currentTime; p.gain.gain.setTargetAtTime(0, now, 0.08); p.source.stop(now + 0.5); }; }
+  /** 길어 올린 물을 통에 붓는다. */
+  pour(pos) { if (this.awake) this.play('pour', { pos, gain: 0.46, rate: this.r.range(0.97, 1.03), ref: 2.2, wet: 0.03, near: 0.10 }); }
   /** 연장이 닿는 순간에 부른다. kind는 'hammer'(모루), 'hoe'(밭), 'broom'(비질). */
   tool(kind, pos) {
     if (!this.awake || dist(pos, this.ear) > (kind === 'hammer' ? 90 : 25)) return; const { r } = this; this.play(kind, { pos, ...TOOLS[kind], gain: TOOLS[kind].gain * r.range(0.75, 1.1), rate: r.range(0.995, 1.005) * (kind === 'hammer' ? 1 : r.range(0.94, 1.07)) });
